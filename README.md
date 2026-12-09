@@ -16,7 +16,7 @@ npm install
 npm run dev
 ```
 
-Site live at : https://afrid-coder.github.io/agency-dashboard/
+Site live at: https://lumeracreativecrm.dev
 
 
 ### Try it with sample data
@@ -166,23 +166,24 @@ Owners and admins can also export the core business records at any time from **S
 
 ## Deploying
 
-### GitHub Pages + Supabase (how this repository is published)
+### Cloudflare + Supabase (how this repository is published)
 
-The web app is a static build on **GitHub Pages**. The API (`server/app.ts`, the same code the Node server runs) is a **Supabase Edge Function** named `api`, and the data lives in the Supabase project's Postgres. `.github/workflows/deploy.yml` tests every push to `main`, then publishes both.
+The web app is a static build hosted by **Cloudflare** (`wrangler.jsonc`) at `https://lumeracreativecrm.dev`. The API (`server/app.ts`, the same code the Node server runs) is a **Supabase Edge Function** named `api`, and the data lives in the Supabase project's Postgres. On every push to `main`, Cloudflare builds and publishes the site (`npm run build:cloudflare`), and `.github/workflows/deploy.yml` tests the code and then publishes the API.
 
-- **Sessions:** the web app and API are on different sites, so sessions are bearer tokens in the `Authorization` header instead of cookies. CORS allows only the Pages origin.
+- **Sessions:** the web app and API are on different sites, so sessions are bearer tokens in the `Authorization` header instead of cookies. CORS allows only the `APP_URL` origin.
+- **Address:** `APP_URL` in the workflow and the custom domain in `wrangler.jsonc` must match. The workflow writes `APP_URL` into the Supabase function secrets on every deploy, so change it there, not in Supabase.
 - **Live updates:** Supabase Realtime broadcast channels (`lumera:org:<id>`, `lumera:user:<id>`). Messages carry only "what changed", never record content; the app refetches with its token. If the channel is unavailable, the app refreshes every 30 seconds.
 - **Database:** migrations run from `server/db/migrations.generated.ts` when the function starts (`npm run db:generate` keeps it in sync). Migration `0003_supabase_lockdown` enables row-level security and revokes the Data API roles on every table, so the publishable key can't read or change app data. Only the function, connecting as the table owner, can.
 - **Reminders:** there's no background process, so reminder checks run at most once a minute when someone opens the app.
 
 One-time setup:
 
-1. **GitHub:** in the repository, open **Actions** and enable workflows (forks start with them off). Then go to **Settings → Pages → Source** and choose **GitHub Actions**.
-2. **Supabase access for deploys:** in Supabase, go to **Account → Access Tokens** and generate a token. In GitHub, go to **Settings → Secrets and variables → Actions** and add it as `SUPABASE_ACCESS_TOKEN`.
-3. **Email delivery:** add `RESEND_API_KEY` and `MAIL_FROM` in Supabase Edge Function secrets for staff invitations. Optionally add `ANTHROPIC_API_KEY` for Lume. The workflow sets `APP_URL` and a generated `BETTER_AUTH_SECRET` itself.
-4. Push to `main`, or run the **Deploy** workflow by hand. The site appears at `https://<owner>.github.io/<repository>/`.
+1. **Cloudflare:** add the domain to Cloudflare. Then in **Workers & Pages → Create → Import a repository**, pick this repository, keep the deploy command `npx wrangler deploy`, and leave preview builds off. The Worker name must be `agency-dashboard`. The custom domain and its certificate are created from `wrangler.jsonc`.
+2. **GitHub:** in the repository, open **Actions** and enable workflows (forks start with them off).
+3. **Supabase access for deploys:** in Supabase, go to **Account → Access Tokens** and generate a token. In GitHub, go to **Settings → Secrets and variables → Actions** and add it as `SUPABASE_ACCESS_TOKEN`.
+4. **Email delivery:** add `RESEND_API_KEY` and `MAIL_FROM` in Supabase Edge Function secrets for staff invitations. Optionally add `ANTHROPIC_API_KEY` for Lume. The workflow sets `APP_URL` and a generated `BETTER_AUTH_SECRET` itself.
 
-The project ref and publishable key in the workflow are public by design. Secrets live only in GitHub and Supabase.
+The project ref and publishable key in the workflow and `package.json` are public by design. Secrets live only in GitHub and Supabase.
 
 ### Other hosts
 

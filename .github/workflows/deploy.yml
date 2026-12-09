@@ -1,8 +1,8 @@
-# Every push to main: test, then publish the web app to GitHub Pages and the
-# API to Supabase (Edge Function "api").
+# Every push to main: test, then publish the API to Supabase (Edge Function "api").
+# The web app is built and hosted by Cloudflare (see wrangler.jsonc), which
+# deploys it from the same push.
 #
-# One-time setup (see README → Deploying → GitHub Pages + Supabase):
-#   - Settings → Pages → Source: GitHub Actions
+# One-time setup:
 #   - Settings → Secrets and variables → Actions → SUPABASE_ACCESS_TOKEN
 name: Deploy
 
@@ -16,6 +16,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # The address staff open. Sign-in, CORS and email links only work from here;
+  # it must match the custom domain in wrangler.jsonc.
+  APP_URL: https://lumeracreativecrm.dev
   # Public values: the publishable key is meant to ship in web apps.
   SUPABASE_PROJECT_REF: mzevguvetpxnzebmzaig
   SUPABASE_URL: https://mzevguvetpxnzebmzaig.supabase.co
@@ -64,9 +67,8 @@ jobs:
       - name: Configure function secrets
         run: |
           secrets=$(supabase secrets list --project-ref "$SUPABASE_PROJECT_REF")
-          owner="${GITHUB_REPOSITORY_OWNER,,}"
           supabase secrets set --yes --project-ref "$SUPABASE_PROJECT_REF" \
-            "APP_URL=https://${owner}.github.io/${{ github.event.repository.name }}" \
+            "APP_URL=$APP_URL" \
             "REALTIME_API_KEY=$SUPABASE_PUBLISHABLE_KEY"
           # Generated once and kept: changing it would sign everyone out.
           if ! grep -q BETTER_AUTH_SECRET <<<"$secrets"; then
@@ -76,37 +78,3 @@ jobs:
         run: |
           node scripts/prepare-edge.mjs
           supabase functions deploy api --yes --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt
-
-  web:
-    needs: check
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      # Ask Pages where the site lives: /agency-dashboard on github.io, empty on a custom domain.
-      - id: pages
-        uses: actions/configure-pages@v5
-      - name: Build for GitHub Pages
-        run: npx vite build
-        env:
-          VITE_BASE: ${{ steps.pages.outputs.base_path }}/
-          GITHUB_PAGES: 'true' # write 404.html so deep links and refreshes load
-          VITE_API_BASE: ${{ env.SUPABASE_URL }}/functions/v1
-          VITE_SUPABASE_URL: ${{ env.SUPABASE_URL }}
-          VITE_SUPABASE_KEY: ${{ env.SUPABASE_PUBLISHABLE_KEY }}
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
-      - id: deployment
-        uses: actions/deploy-pages@v4

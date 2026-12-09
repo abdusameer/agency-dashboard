@@ -11,6 +11,7 @@
     "dev:api": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning --watch server/index.ts",
     "dev:web": "vite",
     "build": "tsc -p tsconfig.json && vite build",
+    "build:cloudflare": "VITE_API_BASE=https://mzevguvetpxnzebmzaig.supabase.co/functions/v1 VITE_SUPABASE_URL=https://mzevguvetpxnzebmzaig.supabase.co VITE_SUPABASE_KEY=sb_publishable_c44J6T1uI6iJ1CoroBJpCA_uYUn4yti vite build",
     "start": "NODE_ENV=production node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/index.ts",
     "typecheck": "tsc -p tsconfig.json",
     "db:generate": "drizzle-kit generate && node scripts/embed-migrations.mjs",

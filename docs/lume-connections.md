@@ -25,7 +25,7 @@ When it answers, Lume first lists the connected accounts (`list_connections`). T
 
 1. At api.slack.com, create (or reuse) an **internal** Slack app in the Lumera workspace. Slack allows MCP only for internal or directory-published apps.
 2. **OAuth & Permissions → Redirect URLs:** add `<APP_URL>/app/settings/lume`, where `APP_URL` includes the site's base path. Examples:
-   - Hosted: `https://afrid-coder.github.io/agency-dashboard/app/settings/lume`
+   - Hosted: `https://lumeracreativecrm.dev/app/settings/lume`
    - Local: `http://localhost:5173/app/settings/lume`
 3. **User Token Scopes:** add `search:read.public` and `channels:history`. Add no bot scopes.
 4. Optional: turn on **token rotation**. Lume then stores the refresh token and renews automatically.
