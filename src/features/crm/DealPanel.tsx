@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { Dialog } from '../../components/Dialog.tsx';
-import { Avatar, Button, EmptyState, Menu, Skeleton } from '../../components/ui.tsx';
+import { Avatar, Button, EmptyState, Menu, Notice, Skeleton } from '../../components/ui.tsx';
 import { ConfirmDialog } from '../../components/extras.tsx';
 import { useMemberLookup } from '../../components/AddedBy.tsx';
 import { useToast } from '../../components/Toast.tsx';
@@ -16,7 +16,7 @@ import { can, tzOf, useMeData } from '../shell/me.tsx';
 import { LogForm, LogList } from './InteractionLog.tsx';
 import { dealValue, followUpInfo, StagePill } from './crmUi.tsx';
 import { DEAL_STAGES, isClosedStage, serviceLabel, sourceLabel, stageLabel } from '../../../shared/crm.ts';
-import { formatInstant, todayIn } from '../../../shared/dates.ts';
+import { formatInstant, formatISO, todayIn } from '../../../shared/dates.ts';
 import type { Deal, DealStage, Interaction } from '../../../shared/types.ts';
 
 export function DealPanel() {
@@ -56,7 +56,8 @@ function DealBody({ deal: d }: { deal: Deal & { interactions: Interaction[] } })
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const owner = lookup(d.ownerId);
-  const fu = followUpInfo(d.followUpOn, today, isClosedStage(d.stage));
+  const fu = followUpInfo(d.followUpOn, today, isClosedStage(d.stage) || d.clientOnHold);
+  const hold = client.data?.hold ?? null;
 
   const setStage = async (stage: DealStage) => {
     if (stage === d.stage) return;
@@ -86,6 +87,11 @@ function DealBody({ deal: d }: { deal: Deal & { interactions: Interaction[] } })
 
   return (
     <div className="deal-panel">
+      {d.clientOnHold && (
+        <Notice tone="warning">
+          <strong>{d.clientName} is on hold.</strong> {hold?.reason ? `“${hold.reason}”. ` : ''}No follow-ups until work resumes{hold?.until ? `, expected ${formatISO(hold.until, { month: 'short', day: 'numeric' })}` : ''}.
+        </Notice>
+      )}
       <div className="deal-panel-top">
         <StagePill stage={d.stage} />
         <span className="deal-value mono-num">{dealValue(d)}</span>

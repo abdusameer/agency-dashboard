@@ -13,6 +13,7 @@ import { invalidateCrm, useClientDetail, useProjects } from '../../lib/queries.t
 import { useUI } from '../shell/ui.tsx';
 import { tzOf, useMeData } from '../shell/me.tsx';
 import { ClientForm, STATUS_LABEL } from './ClientsPage.tsx';
+import { HoldBadge, HoldBanner, HoldDialog } from './hold.tsx';
 import { LogForm, LogList } from '../crm/InteractionLog.tsx';
 import { dealValue, followUpInfo, StagePill } from '../crm/crmUi.tsx';
 import { isClosedStage, serviceLabel } from '../../../shared/crm.ts';
@@ -28,6 +29,7 @@ export function ClientPage() {
   const projects = (useProjects().data ?? []).filter((p) => p.clientId === id);
   const [editing, setEditing] = useState(false);
   const [contact, setContact] = useState<Contact | null | 'new'>(null);
+  const [holding, setHolding] = useState(false);
 
   useEffect(() => {
     if (q.data) document.title = `${q.data.name} · Lumera Creative`;
@@ -62,7 +64,7 @@ export function ClientPage() {
       </nav>
       <header className="page-header">
         <div className="page-header-text">
-          <p className="mono-label">{c.archived ? 'Archived' : STATUS_LABEL[c.status]}</p>
+          <p className="mono-label">{c.archived ? 'Archived' : c.hold ? 'On hold' : STATUS_LABEL[c.status]}</p>
           <h1 className="page-title">{c.name}</h1>
           {site && (
             <p className="page-subtitle">
@@ -73,6 +75,11 @@ export function ClientPage() {
           )}
         </div>
         <div className="page-actions">
+          {!c.hold && !c.archived && (
+            <Button variant="ghost" icon="pause" onClick={() => setHolding(true)}>
+              Put on hold
+            </Button>
+          )}
           <Button variant="secondary" icon="edit" onClick={() => setEditing(true)}>
             Edit
           </Button>
@@ -81,6 +88,8 @@ export function ClientPage() {
           </Button>
         </div>
       </header>
+
+      {c.hold && <HoldBanner client={c} />}
 
       <div className="project-layout">
         <div className="stack-lg">
@@ -99,7 +108,7 @@ export function ClientPage() {
               ) : (
                 <ul className="deal-rows">
                   {[...openDeals, ...closedDeals].map((d) => {
-                    const fu = followUpInfo(d.followUpOn, today, isClosedStage(d.stage));
+                    const fu = followUpInfo(d.followUpOn, today, isClosedStage(d.stage) || d.clientOnHold);
                     return (
                       <li key={d.id}>
                         <button type="button" className="deal-row" onClick={() => ui.openDeal(d.id)}>
@@ -198,7 +207,9 @@ export function ClientPage() {
                   {projects.map((p) => (
                     <li key={p.id}>
                       <Link className="mini-item mini-2" to={`/app/projects/${p.id}`}>
-                        <span className="mini-title">{p.name}</span>
+                        <span className="mini-title">
+                          {p.name} {p.status === 'on_hold' && <HoldBadge title="Project paused" />}
+                        </span>
                         <span className="muted-sm">
                           {p.taskCounts.done}/{p.taskCounts.total} tasks
                         </span>
@@ -223,6 +234,7 @@ export function ClientPage() {
         </aside>
       </div>
 
+      <HoldDialog client={c} open={holding} onClose={() => setHolding(false)} />
       <Dialog open={editing} onClose={() => setEditing(false)} title="Edit client" size="md">
         {editing && <ClientForm client={c} onDone={() => setEditing(false)} />}
       </Dialog>

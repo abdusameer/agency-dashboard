@@ -4,7 +4,7 @@ import { Avatar, Button, EmptyState, Skeleton } from '../../components/ui.tsx';
 import { Icon, LumeMark } from '../../lib/icons.tsx';
 import { revealChildren } from '../../lib/motion.ts';
 import { relativeTime } from '../../lib/format.ts';
-import { useActivity, useDeals, useEvents, useMembers, useNotes, usePipelineSummary, useProjects, useTasks } from '../../lib/queries.ts';
+import { useActivity, useClients, useDeals, useEvents, useMembers, useNotes, usePipelineSummary, useProjects, useTasks } from '../../lib/queries.ts';
 import { QUIET_DAYS, daysQuiet, dealValue, followUpPrompt, quietTone, weightedCents } from '../crm/crmUi.tsx';
 import { formatCents } from '../../../shared/money.ts';
 import { AddedBy, useMemberLookup } from '../../components/AddedBy.tsx';
@@ -15,6 +15,7 @@ import { BriefingCard } from '../lume/BriefingCard.tsx';
 import { GoalCard } from '../profit/GoalCard.tsx';
 import { TaskRow } from '../tasks/TaskRow.tsx';
 import { ProjectCard } from '../projects/ProjectsPage.tsx';
+import { holdLine } from '../clients/hold.tsx';
 import { addDays, addMonths, dateInZone, diffDays, formatISO, formatInstant, formatMonth, greetingFor, hourIn, monthKey, todayIn } from '../../../shared/dates.ts';
 import { formatTime12, useTaskActions } from '../tasks/taskUtils.ts';
 import { OPEN_STAGES, isClosedStage, stageLabel } from '../../../shared/crm.ts';
@@ -35,7 +36,8 @@ export function DashboardPage() {
     revealChildren(scope.current, { stagger: 0.05 });
   }, [me.workspace]);
 
-  const due = (deals.data ?? []).filter((d) => !isClosedStage(d.stage) && d.followUpOn && d.followUpOn <= today);
+  // Clients on hold are paused: their deals don't need chasing.
+  const due = (deals.data ?? []).filter((d) => !isClosedStage(d.stage) && !d.clientOnHold && d.followUpOn && d.followUpOn <= today);
   const nowHm = formatInstant(new Date(), tz, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const next = (events.data ?? []).filter((o) => !o.allDay && o.startsAt && formatInstant(o.startsAt, tz, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) >= nowHm)[0];
 
@@ -90,6 +92,7 @@ export function DashboardPage() {
           <div data-reveal>
             <BriefingCard />
           </div>
+          <OnHold />
           <div data-reveal>
             <GoingQuiet deals={deals.data} today={today} tz={tz} />
           </div>
@@ -140,18 +143,21 @@ function MoneyStrip({ deals, summary, today, tz }: { deals: Deal[] | undefined; 
   // Win rate over deals closed in the last 90 days.
   const since = addDays(today, -90);
   const closed = all.filter((d) => isClosedStage(d.stage) && d.closedAt && dateInZone(new Date(d.closedAt), tz) >= since);
-  const won = closed.filter((d) => d.stage === 'won').length;
-  const rate = closed.length ? Math.round((won / closed.length) * 100) : null;
+  const wins = closed.filter((d) => d.stage === 'won').length;
+  const rate = closed.length ? Math.round((wins / closed.length) * 100) : null;
 
   // Monthly recurring: every won monthly plan, built up month by month.
-  const plans = all.filter((d) => d.stage === 'won' && d.billing === 'monthly' && d.closedAt);
+  // Plans for clients on hold are paused, so they're left out and noted.
+  const won = all.filter((d) => d.stage === 'won' && d.billing === 'monthly' && d.closedAt);
+  const plans = won.filter((d) => !d.clientOnHold);
+  const paused = won.length - plans.length;
   const mrr = plans.reduce((n, d) => n + (d.valueCents ?? 0), 0);
   const thisMonth = monthKey(today);
   const months = Array.from({ length: 8 }, (_, i) => addMonths(thisMonth, i - 7));
   const mrrBy = months.map((m) => plans.filter((d) => monthKey(dateInZone(new Date(d.closedAt!), tz)) <= m).reduce((n, d) => n + (d.valueCents ?? 0), 0));
   const mrrMax = Math.max(...mrrBy, 1);
 
-  const due = open.filter((d) => d.followUpOn && d.followUpOn <= today).sort((a, b) => a.followUpOn!.localeCompare(b.followUpOn!));
+  const due = open.filter((d) => !d.clientOnHold && d.followUpOn && d.followUpOn <= today).sort((a, b) => a.followUpOn!.localeCompare(b.followUpOn!));
   const overdue = due.filter((d) => d.followUpOn! < today).length;
 
   return (
@@ -190,6 +196,7 @@ function MoneyStrip({ deals, summary, today, tz }: { deals: Deal[] | undefined; 
         <strong className="money-num">{formatCents(mrr)}</strong>
         <span className="money-sub">
           {plans.length} won monthly plan{plans.length === 1 ? '' : 's'}
+          {paused > 0 && ` · ${paused} paused`}
         </span>
         <span className="money-bars" aria-hidden="true">
           {mrrBy.map((v, i) => (
@@ -357,7 +364,7 @@ function GoingQuiet({ deals, today, tz }: { deals: Deal[] | undefined; today: st
   const ui = useUI();
   const lookup = useMemberLookup();
   const quiet = (deals ?? [])
-    .filter((d) => !isClosedStage(d.stage))
+    .filter((d) => !isClosedStage(d.stage) && !d.clientOnHold)
     .map((d) => ({ d, days: daysQuiet(d, today, tz) }))
     .filter((x) => x.days >= QUIET_DAYS)
     .sort((a, b) => b.days - a.days);
@@ -447,7 +454,9 @@ function MyPriorities() {
   const me = useMeData();
   const ui = useUI();
   const today = todayIn(tzOf(me));
-  const q = useTasks({ view: 'mine', limit: 8 });
+  const q = useTasks({ view: 'mine', limit: 12 });
+  // Work for clients on hold waits; it isn't a priority today.
+  const mine = q.data?.items.filter((t) => !t.onHold).slice(0, 8);
   return (
     <section className="card" aria-labelledby="mine-title">
       <div className="card-header">
@@ -460,12 +469,12 @@ function MyPriorities() {
       </div>
       <div className="card-body list-flush">
         {q.isPending && <Skeleton h={40} />}
-        {q.data?.items.length === 0 && (
+        {mine?.length === 0 && (
           <EmptyState icon="tasks" title="Nothing assigned to you" action={<Button size="sm" variant="secondary" icon="plus" onClick={() => ui.openNewTask({ assigneeIds: [me.user.id] })}>Add your first task</Button>}>
             Tasks assigned to you appear here, soonest first.
           </EmptyState>
         )}
-        {q.data?.items.map((t) => (
+        {mine?.map((t) => (
           <TaskRow key={t.id} task={t} today={today} compact />
         ))}
       </div>
@@ -512,7 +521,7 @@ function Upcoming() {
   const tasks = useTasks({ view: 'team', from: addDays(today, 1), to: addDays(today, 7), limit: 12 });
   const items = [
     ...(events.data ?? []).map((o) => ({ key: o.key, date: o.allDay ? o.startDate! : dateInZone(new Date(o.startsAt!), tz), label: o.title, sub: o.allDay ? 'All day' : formatInstant(o.startsAt!, tz, { hour: 'numeric', minute: '2-digit' }), onClick: () => ui.showEvent(o), kind: 'event', by: o.createdBy })),
-    ...(tasks.data?.items ?? []).map((t) => ({ key: t.id, date: t.dueDate!, label: t.title, sub: 'Deadline', onClick: () => ui.openTask(t.id), kind: 'task', by: t.createdBy })),
+    ...(tasks.data?.items ?? []).filter((t) => !t.onHold).map((t) => ({ key: t.id, date: t.dueDate!, label: t.title, sub: 'Deadline', onClick: () => ui.openTask(t.id), kind: 'task', by: t.createdBy })),
   ].sort((a, b) => a.date.localeCompare(b.date));
   return (
     <section className="card" aria-labelledby="up-title">
@@ -549,7 +558,8 @@ function TeamLoad() {
   const today = todayIn(tzOf(me));
   const rows = members
     .map((m) => {
-      const mine = (q.data?.items ?? []).filter((t) => t.assigneeIds.includes(m.id));
+      // Work for clients on hold is paused, so it isn’t anyone’s load right now.
+      const mine = (q.data?.items ?? []).filter((t) => t.assigneeIds.includes(m.id) && !t.onHold);
       return { m, open: mine.length, overdue: mine.filter((t) => t.dueDate && t.dueDate < today).length };
     })
     .sort((a, b) => b.open - a.open);
@@ -631,3 +641,38 @@ function Activity() {
   );
 }
 
+
+/** Businesses that paused the work, so nobody chases them by mistake. */
+function OnHold() {
+  const me = useMeData();
+  const tz = tzOf(me);
+  const held = (useClients().data ?? []).filter((c) => c.hold && !c.archived);
+  if (held.length === 0) return null;
+  return (
+    <section className="card" aria-labelledby="hold-title">
+      <div className="card-header">
+        <h2 className="card-title" id="hold-title">
+          <Icon name="pause" size={18} /> On hold
+        </h2>
+        <span className="muted-sm">
+          {held.length} client{held.length === 1 ? '' : 's'}
+        </span>
+      </div>
+      <div className="card-body">
+        <ul className="mini-list">
+          {held.map((c) => (
+            <li key={c.id}>
+              <Link className="mini-item mini-2" to={`/app/clients/${c.id}`}>
+                <span className="mini-title">{c.name}</span>
+                <span className="muted-sm">
+                  {holdLine(c.hold!, tz)}
+                  {c.hold!.reason && ` · ${c.hold!.reason}`}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}

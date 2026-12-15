@@ -390,7 +390,7 @@ function Notifications() {
                   if (n.link) navigate(n.link);
                 }}
               >
-                <Icon name={n.kind === 'event_reminder' ? 'clock' : n.kind === 'task_comment' ? 'chat' : n.kind === 'invite_accepted' || n.kind === 'admin_joined' ? 'userCheck' : 'tasks'} size={17} />
+                <Icon name={n.kind === 'client_hold' ? 'pause' : n.kind === 'event_reminder' ? 'clock' : n.kind === 'task_comment' ? 'chat' : n.kind === 'invite_accepted' || n.kind === 'admin_joined' ? 'userCheck' : 'tasks'} size={17} />
                 <span className="notif-text">
                   <span>{n.title}</span>
                   {n.body && <span className="notif-body">{n.body}</span>}

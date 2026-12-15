@@ -8,7 +8,7 @@ import { listOccurrences } from '../services/events.ts';
 import { projectProfit } from '../services/profit.ts';
 import { can } from '../../shared/permissions.ts';
 import { addDays } from '../../shared/dates.ts';
-import { clientPatchSchema, clientSchema, projectPatchSchema, projectSchema } from '../../shared/schemas.ts';
+import { clientHoldSchema, clientPatchSchema, clientSchema, projectPatchSchema, projectSchema } from '../../shared/schemas.ts';
 import type { ProjectDetail } from '../../shared/types.ts';
 
 export const projects = new Hono<AppEnv>();
@@ -48,6 +48,8 @@ export const clients = new Hono<AppEnv>();
 clients.get('/', async (c) => c.json(await svc.listClients(c.get('org').id, c.req.query('archived') === '1')));
 clients.post('/', async (c) => c.json(await svc.createClient(actorOf(c), await readJson(c, clientSchema)), 201));
 clients.patch('/:id', async (c) => c.json(await svc.updateClient(actorOf(c), c.req.param('id'), await readJson(c, clientPatchSchema))));
+clients.post('/:id/hold', async (c) => c.json(await svc.holdClient(actorOf(c), c.req.param('id'), await readJson(c, clientHoldSchema))));
+clients.post('/:id/resume', async (c) => c.json(await svc.resumeClient(actorOf(c), c.req.param('id'))));
 clients.delete('/:id', async (c) => {
   assertCan(c, 'clients.delete', 'Only owners and admins can delete clients. You can archive the client instead.');
   await svc.deleteClient(actorOf(c), c.req.param('id'));

@@ -230,6 +230,12 @@ export const clients = pgTable(
     website: text('website'),
     notes: text('notes'),
     status: text('status').notNull().default('active'),
+    // On hold: the business paused the work. Their projects pause with it and
+    // their deals and tasks stop asking for attention until it is resumed.
+    onHoldAt: ts('on_hold_at'),
+    holdReason: text('hold_reason'),
+    holdUntil: date('hold_until', { mode: 'string' }),
+    holdBy: text('hold_by').references(() => user.id, { onDelete: 'set null' }),
     createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
     createdAt: created(),
     updatedAt: updated(),
@@ -237,6 +243,8 @@ export const clients = pgTable(
   },
   (t) => [
     check('client_status_chk', sql`${t.status} in ('lead', 'active', 'past')`),
+    check('client_hold_chk', sql`${t.onHoldAt} is not null or (${t.holdReason} is null and ${t.holdUntil} is null and ${t.holdBy} is null)`),
+    check('client_hold_reason_chk', sql`${t.holdReason} is null or char_length(${t.holdReason}) <= 300`),
     check('client_name_chk', sql`char_length(${t.name}) between 1 and 120`),
     uniqueIndex('client_org_name_uq')
       .on(t.orgId, sql`lower(${t.name})`)
@@ -260,6 +268,8 @@ export const projects = pgTable(
     startDate: date('start_date', { mode: 'string' }),
     dueDate: date('due_date', { mode: 'string' }),
     color: text('color').notNull().default('violet'),
+    // Set when a client hold paused this project: the status to return to on resume.
+    heldFromStatus: text('held_from_status'),
     idempotencyKey: text('idempotency_key'),
     createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
     createdAt: created(),
@@ -269,6 +279,7 @@ export const projects = pgTable(
     uniqueIndex('project_idempotency_uq').on(t.orgId, t.idempotencyKey),
     check('project_stage_chk', sql`${t.stage} in ('discovery', 'design', 'development', 'review', 'launch', 'marketing')`),
     check('project_status_chk', sql`${t.status} in ('planned', 'active', 'on_hold', 'completed', 'archived')`),
+    check('project_held_from_chk', sql`${t.heldFromStatus} is null or (${t.heldFromStatus} in ('planned', 'active') and ${t.status} = 'on_hold')`),
     check('project_dates_chk', sql`${t.dueDate} is null or ${t.startDate} is null or ${t.dueDate} >= ${t.startDate}`),
     check('project_name_chk', sql`char_length(${t.name}) between 1 and 120`),
     index('project_org_status_idx').on(t.orgId, t.status),

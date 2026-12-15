@@ -8,7 +8,7 @@ import { waitUntil } from '../runtime.ts';
 import { db, schema } from '../db/client.ts';
 import { listOccurrences, eventHref } from './events.ts';
 import { notify } from './notifications.ts';
-import { purgeDeletedTasks } from './tasks.ts';
+import { notOnHold, purgeDeletedTasks } from './tasks.ts';
 import { log } from '../log.ts';
 import { addDays, formatInstant, hourIn, todayIn } from '../../shared/dates.ts';
 
@@ -46,7 +46,9 @@ export async function runReminders(now = new Date()) {
           .select({ id: schema.tasks.id, title: schema.tasks.title, userId: schema.taskAssignees.userId })
           .from(schema.tasks)
           .innerJoin(schema.taskAssignees, eq(schema.taskAssignees.taskId, schema.tasks.id))
-          .where(and(eq(schema.tasks.orgId, org.id), eq(schema.tasks.dueDate, today), ne(schema.tasks.status, 'done'), isNull(schema.tasks.deletedAt)));
+          .leftJoin(schema.projects, eq(schema.projects.id, schema.tasks.projectId))
+          // Tasks on a project that's on hold are paused: no "due today" nudges.
+          .where(and(eq(schema.tasks.orgId, org.id), eq(schema.tasks.dueDate, today), ne(schema.tasks.status, 'done'), isNull(schema.tasks.deletedAt), notOnHold));
         for (const t of due)
           await notify({
             orgId: org.id,

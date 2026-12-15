@@ -18,6 +18,8 @@ const names = [
   'bell-bold',
   'notes-bold',
   'notes-linear',
+  'pause-circle-linear',
+  'play-circle-linear',
   'bell-linear',
   'calendar-add-linear',
   'calendar-bold',

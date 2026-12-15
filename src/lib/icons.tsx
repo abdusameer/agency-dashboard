@@ -59,6 +59,8 @@ export const ICON_MAP = {
   menu: 'hamburger-menu-linear',
   send: 'arrow-up-linear',
   stop: 'stop-circle-linear',
+  pause: 'pause-circle-linear',
+  play: 'play-circle-linear',
   sun: 'sun-2-linear',
   moon: 'moon-linear',
   camera: 'camera-linear',

@@ -3935,3 +3935,74 @@
     transition: none;
   }
 }
+
+/* ── On hold: the client paused the work ─────────────────────────────── */
+.tag-hold {
+  gap: 3px;
+  width: fit-content;
+  align-self: flex-start;
+  background: var(--medium-soft);
+  color: var(--medium);
+  border-color: transparent;
+  white-space: nowrap;
+}
+.hold-banner {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 14px;
+  align-items: start;
+  margin-bottom: 20px;
+  padding: 16px 18px;
+  border-radius: var(--r-lg);
+  border: 1px solid color-mix(in srgb, var(--medium) 35%, transparent);
+  background: var(--medium-soft);
+  color: var(--ink);
+}
+.hold-banner-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--medium) 16%, transparent);
+  color: var(--medium);
+}
+.hold-banner-body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.hold-banner-title {
+  margin: 0;
+  font-weight: 600;
+}
+.hold-banner-meta,
+.hold-banner-reason {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+}
+.hold-banner-reason {
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+.hold-banner-actions {
+  display: flex;
+  gap: 8px;
+}
+@media (max-width: 640px) {
+  .hold-banner {
+    grid-template-columns: auto 1fr;
+  }
+  .hold-banner-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+}
+.deal-card.is-on-hold {
+  opacity: 0.78;
+}
+.deal-card.is-on-hold:hover,
+.deal-card.is-on-hold:focus-within {
+  opacity: 1;
+}

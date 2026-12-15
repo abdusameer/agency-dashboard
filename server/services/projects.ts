@@ -1,12 +1,13 @@
 // Clients and projects. Projects group tasks, events and profit entries and
 // move through the agency's stages from discovery to ongoing marketing.
-import { and, asc, count, desc, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { db, isUniqueViolation, schema } from '../db/client.ts';
 import { ApiError, notFound } from '../http.ts';
 import { logActivity } from './activity.ts';
 import { assertMembers } from './members.ts';
 import { insertTask, notifyAssigned, type Actor, type TaskInput } from './tasks.ts';
 import { publish } from '../realtime.ts';
+import { notify } from './notifications.ts';
 import { clientCrmStats, insertContact, listContacts, listDeals, listInteractions, upsertPrimaryFromClientForm } from './crm.ts';
 import { addDays, todayIn } from '../../shared/dates.ts';
 import { STAGE_TEMPLATES, STAGES, type Stage } from '../../shared/templates.ts';
@@ -56,6 +57,7 @@ const toClient = (r: typeof C.$inferSelect, projectCount: number, crm?: { openDe
   notes: r.notes,
   status: r.status as ClientStatus,
   archived: r.archivedAt !== null,
+  hold: r.onHoldAt ? { since: r.onHoldAt.toISOString(), reason: r.holdReason, until: r.holdUntil, byId: r.holdBy } : null,
   projectCount,
   openDeals: crm?.openDeals ?? 0,
   lastTouchAt: crm?.lastTouchAt ?? null,
@@ -127,6 +129,86 @@ export async function deleteClient(actor: Actor, id: string) {
   publish(actor.orgId, { topics: ['clients', 'activity'], actorId: actor.userId });
 }
 
+// ─── On hold ─────────────────────────────────────────────────────────────
+
+/**
+ * The business paused the work. Their planned and active projects pause with
+ * it (remembering their status), and the whole team is told. Calling it again
+ * while on hold updates the reason or date.
+ */
+export async function holdClient(actor: Actor, id: string, input: { reason: string | null; until: string | null }): Promise<Client> {
+  const result = await db.transaction(async (tx) => {
+    const [r] = await tx.select().from(C).where(and(eq(C.orgId, actor.orgId), eq(C.id, id))).for('update');
+    if (!r) throw notFound('That client');
+    if (r.archivedAt) throw new ApiError(409, 'archived', `${r.name} is archived. Restore the client first.`);
+    const already = r.onHoldAt !== null;
+    const since = r.onHoldAt ?? new Date();
+    await tx
+      .update(C)
+      .set({ onHoldAt: since, holdReason: input.reason, holdUntil: input.until, holdBy: already ? r.holdBy : actor.userId, updatedAt: new Date() })
+      .where(eq(C.id, id));
+    const paused = await tx
+      .update(P)
+      .set({ heldFromStatus: P.status, status: 'on_hold', updatedAt: new Date() })
+      .where(and(eq(P.orgId, actor.orgId), eq(P.clientId, id), inArray(P.status, ['planned', 'active'])))
+      .returning({ id: P.id });
+    const why = input.reason ? `: ${input.reason}` : '';
+    await logActivity(tx, {
+      orgId: actor.orgId,
+      actorId: actor.userId,
+      verb: already ? 'updated' : 'held',
+      entityType: 'client',
+      entityId: id,
+      summary: already ? `updated the hold on ${r.name}${why}` : `put ${r.name} on hold${why}`,
+    });
+    return { name: r.name, since, already, paused: paused.length };
+  });
+  if (!result.already) {
+    const until = input.until ? ` Expected back ${input.until}.` : '';
+    const projects = result.paused ? ` ${result.paused} project${result.paused === 1 ? '' : 's'} paused.` : '';
+    await notifyTeam(actor, {
+      title: `${result.name} is on hold`,
+      body: `${input.reason ? `${input.reason}.` : 'They paused the work with us.'}${until}${projects}`.trim(),
+      link: `/app/clients/${id}`,
+      dedupeKey: `hold:${id}:${result.since.getTime()}`,
+    });
+  }
+  publish(actor.orgId, { topics: ['clients', 'projects', 'deals', 'tasks', 'events', 'activity'], actorId: actor.userId });
+  return getClient(actor.orgId, id);
+}
+
+/** Work resumes: projects the hold paused go back to the status they had. */
+export async function resumeClient(actor: Actor, id: string): Promise<Client> {
+  const result = await db.transaction(async (tx) => {
+    const [r] = await tx.select().from(C).where(and(eq(C.orgId, actor.orgId), eq(C.id, id))).for('update');
+    if (!r) throw notFound('That client');
+    if (!r.onHoldAt) return null;
+    await tx.update(C).set({ onHoldAt: null, holdReason: null, holdUntil: null, holdBy: null, updatedAt: new Date() }).where(eq(C.id, id));
+    const restored = await tx
+      .update(P)
+      .set({ status: sql`${P.heldFromStatus}`, heldFromStatus: null, updatedAt: new Date() })
+      .where(and(eq(P.orgId, actor.orgId), eq(P.clientId, id), sql`${P.heldFromStatus} is not null`))
+      .returning({ id: P.id });
+    await logActivity(tx, { orgId: actor.orgId, actorId: actor.userId, verb: 'resumed', entityType: 'client', entityId: id, summary: `took ${r.name} off hold` });
+    return { name: r.name, restored: restored.length };
+  });
+  if (result) {
+    await notifyTeam(actor, {
+      title: `${result.name} is back on`,
+      body: result.restored ? `${result.restored} project${result.restored === 1 ? '' : 's'} resumed.` : 'Work with them has resumed.',
+      link: `/app/clients/${id}`,
+      dedupeKey: `resume:${id}:${Date.now()}`,
+    });
+    publish(actor.orgId, { topics: ['clients', 'projects', 'deals', 'tasks', 'events', 'activity'], actorId: actor.userId });
+  }
+  return getClient(actor.orgId, id);
+}
+
+async function notifyTeam(actor: Actor, n: { title: string; body: string; link: string; dedupeKey: string }) {
+  const members = await db.select({ userId: schema.memberships.userId }).from(schema.memberships).where(eq(schema.memberships.orgId, actor.orgId));
+  await notify({ orgId: actor.orgId, userIds: members.map((m) => m.userId), kind: 'client_hold', actorId: actor.userId, ...n });
+}
+
 // ─── Projects ────────────────────────────────────────────────────────────
 
 export async function listProjects(orgId: string, tz: string, opts: { status?: string; clientId?: string; ids?: string[] } = {}): Promise<Project[]> {
@@ -136,7 +218,7 @@ export async function listProjects(orgId: string, tz: string, opts: { status?: s
   if (opts.clientId) conds.push(eq(P.clientId, opts.clientId));
   if (opts.ids) conds.push(inArray(P.id, opts.ids.length ? opts.ids : ['00000000-0000-0000-0000-000000000000']));
   const rows = await db
-    .select({ p: P, clientName: C.name })
+    .select({ p: P, clientName: C.name, clientOnHold: sql<boolean>`${C.onHoldAt} is not null`.mapWith(Boolean) })
     .from(P)
     .leftJoin(C, eq(C.id, P.clientId))
     .where(and(...conds))
@@ -154,10 +236,10 @@ export async function listProjects(orgId: string, tz: string, opts: { status?: s
     .where(and(eq(schema.tasks.orgId, orgId), isNull(schema.tasks.deletedAt), inArray(schema.tasks.projectId, rows.map((r) => r.p.id))))
     .groupBy(schema.tasks.projectId);
   const byProject = new Map(stats.map((s) => [s.projectId, { total: Number(s.total), done: s.done, overdue: s.overdue }]));
-  return rows.map(({ p, clientName }) => toProject(p, clientName, byProject.get(p.id) ?? { total: 0, done: 0, overdue: 0 }));
+  return rows.map(({ p, clientName, clientOnHold }) => toProject(p, clientName, !!clientOnHold, byProject.get(p.id) ?? { total: 0, done: 0, overdue: 0 }));
 }
 
-const toProject = (p: typeof P.$inferSelect, clientName: string | null, taskCounts: Project['taskCounts']): Project => ({
+const toProject = (p: typeof P.$inferSelect, clientName: string | null, clientOnHold: boolean, taskCounts: Project['taskCounts']): Project => ({
   id: p.id,
   name: p.name,
   description: p.description,
@@ -169,7 +251,10 @@ const toProject = (p: typeof P.$inferSelect, clientName: string | null, taskCoun
   startDate: p.startDate,
   dueDate: p.dueDate,
   color: p.color,
-  taskCounts,
+  clientOnHold,
+  pausedByHold: p.heldFromStatus !== null,
+  // Paused work isn't late.
+  taskCounts: p.status === 'on_hold' ? { ...taskCounts, overdue: 0 } : taskCounts,
   createdAt: p.createdAt.toISOString(),
   updatedAt: p.updatedAt.toISOString(),
 });
@@ -297,9 +382,11 @@ export async function updateProject(actor: Actor, tz: string, id: string, change
     const start = changes.startDate !== undefined ? changes.startDate : current.startDate;
     const due = changes.dueDate !== undefined ? changes.dueDate : current.dueDate;
     if (start && due && due < start) throw new ApiError(422, 'invalid', 'The due date must be on or after the start date.', { fields: { dueDate: 'Must be on or after the start date.' } });
+    // A person setting the status decides it from here on; a later client resume leaves it alone.
+    const heldFromStatus = changes.status !== undefined && changes.status !== current.status ? null : current.heldFromStatus;
     await tx
       .update(P)
-      .set({ ...changes, updatedAt: new Date() })
+      .set({ ...changes, heldFromStatus, updatedAt: new Date() })
       .where(eq(P.id, id));
     const summary =
       changes.stage && changes.stage !== current.stage
@@ -328,7 +415,7 @@ export async function projectDeadlines(orgId: string, from: string, to: string) 
   return db
     .select({ id: P.id, name: P.name, dueDate: P.dueDate })
     .from(P)
-    .where(and(eq(P.orgId, orgId), ne(P.status, 'archived'), ne(P.status, 'completed'), sql`${P.dueDate} between ${from} and ${to}`))
+    .where(and(eq(P.orgId, orgId), inArray(P.status, ['planned', 'active']), sql`${P.dueDate} between ${from} and ${to}`))
     .orderBy(asc(P.dueDate));
 }
 

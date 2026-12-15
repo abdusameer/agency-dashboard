@@ -230,12 +230,15 @@ function TaskList({ tasks, today, grouped }: { tasks: Task[]; today: string; gro
         ))}
       </div>
     );
+  // Tasks for clients on hold wait in their own group at the end.
+  const live = tasks.filter((t) => !t.onHold || t.status === 'done');
   const groups: { label: string; items: Task[] }[] = [
-    { label: 'Overdue', items: tasks.filter((t) => dueInfo(t, today).tone === 'overdue') },
-    { label: 'Today', items: tasks.filter((t) => dueInfo(t, today).tone === 'today') },
-    { label: 'Next few days', items: tasks.filter((t) => dueInfo(t, today).tone === 'soon') },
-    { label: 'Later', items: tasks.filter((t) => dueInfo(t, today).tone === 'later') },
-    { label: 'No due date', items: tasks.filter((t) => !t.dueDate) },
+    { label: 'Overdue', items: live.filter((t) => dueInfo(t, today).tone === 'overdue') },
+    { label: 'Today', items: live.filter((t) => dueInfo(t, today).tone === 'today') },
+    { label: 'Next few days', items: live.filter((t) => dueInfo(t, today).tone === 'soon') },
+    { label: 'Later', items: live.filter((t) => dueInfo(t, today).tone === 'later') },
+    { label: 'No due date', items: live.filter((t) => !t.dueDate) },
+    { label: 'On hold', items: tasks.filter((t) => t.onHold && t.status !== 'done') },
   ].filter((g) => g.items.length);
   return (
     <div className="stack-lg">

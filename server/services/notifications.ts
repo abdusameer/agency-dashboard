@@ -14,7 +14,7 @@ type PrefKey = 'eventReminders' | 'taskAssigned' | 'taskDue' | 'taskComments';
 export interface NotifyInput {
   orgId: string;
   userIds: string[];
-  kind: 'event_reminder' | 'task_assigned' | 'task_due' | 'task_comment' | 'invite_accepted' | 'admin_joined' | 'lume';
+  kind: 'event_reminder' | 'task_assigned' | 'task_due' | 'task_comment' | 'invite_accepted' | 'admin_joined' | 'lume' | 'client_hold';
   pref?: PrefKey;
   title: string;
   body?: string;

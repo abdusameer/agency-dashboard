@@ -33,12 +33,13 @@ export async function gatherFacts(ctx: LumeCtx, scope: 'personal' | 'team'): Pro
     can(ctx.perm, 'finance.viewSummary') ? monthSummary(ctx.orgId, monthKey(today)) : Promise.resolve(null),
   ]);
   const deadlines: BriefingFacts['deadlines'] = [
-    ...soon.items.map((t) => ({ type: 'task' as const, id: t.id, title: t.title, date: t.dueDate!, href: `/app/tasks?task=${t.id}` })),
+    ...soon.items.filter((t) => !t.onHold).map((t) => ({ type: 'task' as const, id: t.id, title: t.title, date: t.dueDate!, href: `/app/tasks?task=${t.id}` })),
     ...projects.map((p) => ({ type: 'project' as const, id: p.id, title: p.name, date: p.dueDate!, href: `/app/projects/${p.id}` })),
   ]
     .sort((a, b) => a.date.localeCompare(b.date))
     .slice(0, 10);
-  return { meetings, dueToday: dueToday.items, overdue: overdue.items, deadlines, profit };
+  // Work for clients on hold is paused, so it isn't part of the day.
+  return { meetings, dueToday: dueToday.items.filter((t) => !t.onHold), overdue: overdue.items, deadlines, profit };
 }
 
 const SCHEMA = {
