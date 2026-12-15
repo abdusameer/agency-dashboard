@@ -106,6 +106,15 @@ export interface InviteLookup {
 // ─── Clients & projects ──────────────────────────────────────────────────
 
 export type ClientStatus = 'lead' | 'active' | 'past';
+/** The business paused the work with us. */
+export interface ClientHold {
+  since: string;
+  reason: string | null;
+  /** Expected resume date (YYYY-MM-DD), if they gave one. */
+  until: string | null;
+  byId: string | null;
+}
+
 export interface Client {
   id: string;
   name: string;
@@ -115,6 +124,8 @@ export interface Client {
   notes: string | null;
   status: ClientStatus;
   archived: boolean;
+  /** Set while the business has paused the work. */
+  hold: ClientHold | null;
   projectCount: number;
   /** Open (not won or lost) deals with this client. */
   openDeals: number;
@@ -157,6 +168,8 @@ export interface Deal {
   projectId: string | null;
   /** Most recent logged call, email, text or meeting on this deal. */
   lastContactAt: string | null;
+  /** The client is on hold: no follow-ups are expected. */
+  clientOnHold: boolean;
   version: number;
   createdBy: string | null;
   createdAt: string;
@@ -187,7 +200,7 @@ export interface PipelineSummary {
   wonThisMonthCount: number;
   wonThisMonthOneTimeCents: number;
   wonThisMonthMonthlyCents: number;
-  /** Open deals whose follow-up date is today or earlier. */
+  /** Open deals whose follow-up date is today or earlier (clients on hold excluded). */
   followUpsDue: number;
 }
 
@@ -210,6 +223,10 @@ export interface Project {
   startDate: string | null;
   dueDate: string | null;
   color: string;
+  /** The client is on hold. */
+  clientOnHold: boolean;
+  /** Paused by a client hold; resuming the client restores it. */
+  pausedByHold: boolean;
   taskCounts: { total: number; done: number; overdue: number };
   createdAt: string;
   updatedAt: string;
@@ -242,6 +259,8 @@ export interface Task {
   dueTime: string | null;
   projectId: string | null;
   projectName: string | null;
+  /** Its project is on hold, so the task is paused. */
+  onHold: boolean;
   assigneeIds: string[];
   checklist: { total: number; done: number };
   commentCount: number;

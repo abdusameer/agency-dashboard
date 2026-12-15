@@ -10,6 +10,7 @@ import { PROJECT_STATUS } from './ProjectEditor.tsx';
 import { STAGES } from '../../../shared/templates.ts';
 import { formatISO, todayIn } from '../../../shared/dates.ts';
 import type { Project } from '../../../shared/types.ts';
+import { HoldBadge } from '../clients/hold.tsx';
 
 export function StagePips({ stage }: { stage: Project['stage'] }) {
   const idx = STAGES.findIndex((s) => s.value === stage);
@@ -28,13 +29,17 @@ export function ProjectCard({ p }: { p: Project }) {
   const lead = members.find((m) => m.id === p.leadId);
   const today = todayIn(tzOf(me));
   const pct = p.taskCounts.total ? Math.round((p.taskCounts.done / p.taskCounts.total) * 100) : 0;
-  const late = p.dueDate && p.dueDate < today && p.status !== 'completed';
+  const late = p.dueDate && p.dueDate < today && p.status !== 'completed' && p.status !== 'on_hold';
   return (
     <Link to={`/app/projects/${p.id}`} className={`project-card c-${p.color}`}>
       <div className="project-card-top">
         <span className="project-swatch" aria-hidden="true" />
         <span className="mono-label">{p.clientName ?? 'Internal'}</span>
-        {p.status !== 'active' && <span className="tag">{PROJECT_STATUS.find((s) => s.value === p.status)?.label}</span>}
+        {p.status === 'on_hold' ? (
+          <HoldBadge title={p.pausedByHold ? `${p.clientName ?? 'The client'} put the work on hold` : 'Project on hold'} />
+        ) : (
+          p.status !== 'active' && <span className="tag">{PROJECT_STATUS.find((s) => s.value === p.status)?.label}</span>
+        )}
       </div>
       <h3 className="project-card-name">{p.name}</h3>
       <div className="project-card-stage">

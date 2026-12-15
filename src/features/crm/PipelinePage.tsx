@@ -18,6 +18,7 @@ import { DEAL_STAGES, isClosedStage, serviceLabel, stageLabel } from '../../../s
 import { addDays, dateInZone, formatISO, todayIn } from '../../../shared/dates.ts';
 import { formatCents } from '../../../shared/money.ts';
 import type { Deal, DealStage } from '../../../shared/types.ts';
+import { HoldBadge } from '../clients/hold.tsx';
 
 type View = 'board' | 'followups';
 const CLOSED_DAYS = 30;
@@ -50,7 +51,7 @@ export function PipelinePage() {
 
   const deals = q.data ?? [];
   const s = summary.data;
-  const quiet = deals.filter((d) => !isClosedStage(d.stage) && daysQuiet(d, today, tz) >= QUIET_DAYS).length;
+  const quiet = deals.filter((d) => !isClosedStage(d.stage) && !d.clientOnHold && daysQuiet(d, today, tz) >= QUIET_DAYS).length;
 
   return (
     <div className="page">
@@ -236,14 +237,16 @@ function DealCard({ deal, today, tz, onMove }: { deal: Deal; today: string; tz: 
   // The overlay follows the pointer; the card itself stays put as a ghost.
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: deal.id });
   const closed = isClosedStage(deal.stage);
-  const fu = followUpInfo(deal.followUpOn, today, closed);
-  const quiet = closed ? 0 : daysQuiet(deal, today, tz);
+  // A client on hold isn't chased: no late follow-ups, no "quiet" warnings.
+  const paused = deal.clientOnHold && !closed;
+  const fu = followUpInfo(deal.followUpOn, today, closed || paused);
+  const quiet = closed || paused ? 0 : daysQuiet(deal, today, tz);
   const tone = quietTone(quiet);
   const wonToday = deal.stage === 'won' && deal.closedAt && dateInZone(new Date(deal.closedAt), tz) === today;
   return (
     <article
       ref={setNodeRef}
-      className={`board-card deal-card ${isDragging ? 'is-ghost' : ''} ${fu.tone === 'overdue' ? 'is-overdue' : ''} ${wonToday ? 'is-won-today' : ''}`}
+      className={`board-card deal-card ${isDragging ? 'is-ghost' : ''} ${fu.tone === 'overdue' ? 'is-overdue' : ''} ${wonToday ? 'is-won-today' : ''} ${deal.clientOnHold ? 'is-on-hold' : ''}`}
       {...attributes}
       {...listeners}
       aria-roledescription="Draggable deal"
@@ -266,6 +269,7 @@ function DealCard({ deal, today, tz, onMove }: { deal: Deal; today: string; tz: 
         <span className="deal-card-value mono-num">{dealValue(deal, '—')}</span>
         {owner && <Avatar member={owner} size={20} />}
       </div>
+      {deal.clientOnHold && <HoldBadge title={`${deal.clientName} put the work on hold`} />}
       {fu.tone !== 'none' && <span className={`due due-${fu.tone === 'later' ? 'none' : fu.tone} deal-card-follow`}>{fu.text}</span>}
       {tone !== 'fine' && (
         <span className={`deal-quiet is-${tone}`}>
@@ -296,13 +300,15 @@ function FollowUps({ deals, today }: { deals: Deal[]; today: string }) {
   const lookup = useMemberLookup();
   const weekEnd = addDays(today, 7);
   const groups = useMemo(() => {
-    const open = deals.filter((d) => !isClosedStage(d.stage)).sort((a, b) => (a.followUpOn ?? '9999').localeCompare(b.followUpOn ?? '9999'));
+    const all = deals.filter((d) => !isClosedStage(d.stage)).sort((a, b) => (a.followUpOn ?? '9999').localeCompare(b.followUpOn ?? '9999'));
+    const open = all.filter((d) => !d.clientOnHold);
     return [
       { key: 'overdue', label: 'Overdue', items: open.filter((d) => d.followUpOn && d.followUpOn < today) },
       { key: 'today', label: 'Today', items: open.filter((d) => d.followUpOn === today) },
       { key: 'week', label: 'Next 7 days', items: open.filter((d) => d.followUpOn && d.followUpOn > today && d.followUpOn <= weekEnd) },
       { key: 'later', label: 'Later', items: open.filter((d) => d.followUpOn && d.followUpOn > weekEnd) },
       { key: 'none', label: 'No follow-up set', items: open.filter((d) => !d.followUpOn) },
+      { key: 'hold', label: 'On hold', items: all.filter((d) => d.clientOnHold) },
     ].filter((g) => g.items.length);
   }, [deals, today, weekEnd]);
 

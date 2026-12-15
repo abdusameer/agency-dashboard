@@ -89,6 +89,10 @@ export const clientSchema = z.object({
   status: z.enum(['lead', 'active', 'past']).default('active'),
 });
 export const clientPatchSchema = clientSchema.partial().extend({ archived: z.boolean().optional() });
+export const clientHoldSchema = z.object({
+  reason: z.string().trim().max(300, 'Keep the reason under 300 characters.').nullish().transform((v) => v || null),
+  until: z.union([isoDateSchema, z.literal('')]).nullish().transform((v) => v || null),
+});
 
 // ─── CRM ─────────────────────────────────────────────────────────────────
 

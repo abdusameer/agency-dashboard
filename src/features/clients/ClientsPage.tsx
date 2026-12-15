@@ -11,6 +11,7 @@ import { invalidateCrm, keys, useClients, useProjects } from '../../lib/queries.
 import { relativeTime } from '../../lib/format.ts';
 import { can, useMeData } from '../shell/me.tsx';
 import type { Client, ClientStatus } from '../../../shared/types.ts';
+import { HoldBadge } from './hold.tsx';
 
 export const STATUS_LABEL: Record<ClientStatus, string> = { lead: 'Lead', active: 'Active', past: 'Past' };
 
@@ -98,7 +99,11 @@ export function ClientsPage() {
                     )}
                   </td>
                   <td>
-                    <span className={`tag ${c.status === 'active' ? 'tag-success' : c.status === 'lead' ? 'tag-violet' : ''}`}>{c.archived ? 'Archived' : STATUS_LABEL[c.status]}</span>
+                    {c.hold && !c.archived ? (
+                      <HoldBadge title={c.hold.reason ?? 'The client put the work on hold'} />
+                    ) : (
+                      <span className={`tag ${c.status === 'active' ? 'tag-success' : c.status === 'lead' ? 'tag-violet' : ''}`}>{c.archived ? 'Archived' : STATUS_LABEL[c.status]}</span>
+                    )}
                   </td>
                   <td>
                     {c.contactName ?? '—'}

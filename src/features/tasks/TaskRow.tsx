@@ -5,6 +5,8 @@ import { useMembers } from '../../lib/queries.ts';
 import { useUI } from '../shell/ui.tsx';
 import { dueInfo, STATUSES, useTaskActions } from './taskUtils.ts';
 import type { Task } from '../../../shared/types.ts';
+import { HoldBadge } from '../clients/hold.tsx';
+import { formatISO } from '../../../shared/dates.ts';
 
 export function PriorityDot({ priority }: { priority: Task['priority'] }) {
   return <span className={`priority-dot p-${priority}`} title={`${priority[0].toUpperCase()}${priority.slice(1)} priority`} aria-label={`${priority} priority`} role="img" />;
@@ -32,8 +34,10 @@ export function AssigneeStack({ ids, size = 22 }: { ids: string[]; size?: number
 export function TaskRow({ task, today, showProject = true, compact = false }: { task: Task; today: string; showProject?: boolean; compact?: boolean }) {
   const ui = useUI();
   const { setStatus } = useTaskActions();
-  const due = dueInfo(task, today);
   const done = task.status === 'done';
+  // A task on a paused project is never late: it waits for the client.
+  const paused = task.onHold && !done;
+  const due = paused && task.dueDate ? { text: `Due ${formatISO(task.dueDate, { month: 'short', day: 'numeric' })}`, tone: 'none' as const } : dueInfo(task, today);
   return (
     <div className={`task-row ${done ? 'is-done' : ''} ${compact ? 'is-compact' : ''}`}>
       <TaskCheck checked={done} onToggle={() => setStatus(task, done ? 'todo' : 'done')} label={done ? `Reopen ${task.title}` : `Complete ${task.title}`} />
@@ -41,6 +45,7 @@ export function TaskRow({ task, today, showProject = true, compact = false }: { 
         <span className="task-row-title">
           {task.title}
           {task.source === 'lume' && <span className="tag tag-violet tag-xs">Lume</span>}
+          {paused && <HoldBadge title="The project is paused while the client is on hold" />}
         </span>
         <span className="task-row-meta">
           <span className={`due due-${due.tone}`}>

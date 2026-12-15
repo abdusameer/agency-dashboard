@@ -44,7 +44,7 @@ class ConflictSignal extends Error {
 const STATUS_LABEL: Record<TaskStatus, string> = { todo: 'To Do', in_progress: 'In Progress', review: 'Review', done: 'Completed' };
 const hhmm = (t: string | null) => (t ? t.slice(0, 5) : null);
 
-async function hydrate(rows: (typeof T.$inferSelect & { projectName: string | null })[]): Promise<Task[]> {
+async function hydrate(rows: (typeof T.$inferSelect & { projectName: string | null; projectStatus: string | null })[]): Promise<Task[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
   const [assignees, checklist, comments] = await Promise.all([
@@ -70,6 +70,7 @@ async function hydrate(rows: (typeof T.$inferSelect & { projectName: string | nu
     dueTime: hhmm(r.dueTime),
     projectId: r.projectId,
     projectName: r.projectName,
+    onHold: r.projectStatus === 'on_hold',
     assigneeIds: (byTask.get(r.id) ?? []).sort(),
     checklist: cl.get(r.id) ?? { total: 0, done: 0 },
     commentCount: cm.get(r.id) ?? 0,
@@ -84,7 +85,7 @@ async function hydrate(rows: (typeof T.$inferSelect & { projectName: string | nu
 
 function baseSelect() {
   return db
-    .select({ ...getColumns(), projectName: schema.projects.name })
+    .select({ ...getColumns(), projectName: schema.projects.name, projectStatus: schema.projects.status })
     .from(T)
     .leftJoin(schema.projects, eq(schema.projects.id, T.projectId));
 }
@@ -93,6 +94,9 @@ function getColumns() {
   const { id, orgId, projectId, title, description, status, priority, dueDate, dueTime, completedAt, completedBy, source, idempotencyKey, createdBy, createdAt, updatedAt, deletedAt } = T;
   return { id, orgId, projectId, title, description, status, priority, dueDate, dueTime, completedAt, completedBy, source, idempotencyKey, createdBy, createdAt, updatedAt, deletedAt };
 }
+
+/** Tasks whose project isn't on hold (tasks without a project always count). */
+export const notOnHold = sql`coalesce(${schema.projects.status}, '') <> 'on_hold'`;
 
 const assignedTo = (userId: string) =>
   exists(
@@ -129,7 +133,8 @@ export async function listTasks(orgId: string, userId: string, tz: string, query
       conds.push(assignedTo(userId));
       break;
     case 'overdue':
-      conds.push(lt(T.dueDate, today), ne(T.status, 'done'));
+      // Work on hold isn't late: it's paused until the client resumes.
+      conds.push(lt(T.dueDate, today), ne(T.status, 'done'), notOnHold);
       break;
     case 'upcoming':
       conds.push(gte(T.dueDate, today), lte(T.dueDate, addDays(today, 14)));

@@ -93,6 +93,11 @@ export function ProjectPage() {
         <Icon name="right" size={14} />
         <span aria-current="page">{p.name}</span>
       </nav>
+      {p.pausedByHold && p.clientId && (
+        <Notice tone="warning">
+          <strong>Paused:</strong> {p.clientName} put the work on hold. Its tasks won’t show as due or overdue. <Link to={`/app/clients/${p.clientId}`}>Resume from the client page</Link> when they’re ready.
+        </Notice>
+      )}
       <header className="page-header">
         <div className="page-header-text">
           <p className="mono-label">{p.clientName ?? 'Internal project'}</p>

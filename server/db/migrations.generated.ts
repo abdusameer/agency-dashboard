@@ -238,5 +238,22 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "bps": true,
     "folderMillis": 1796177301081,
     "hash": "67cf370c9381a6d57c7a96b1d36aeb2b07d976cec66646e94724bae17481fb48"
+  },
+  {
+    "tag": "0008_client_hold",
+    "sql": [
+      "ALTER TABLE \"clients\" ADD COLUMN \"on_hold_at\" timestamp with time zone;",
+      "\nALTER TABLE \"clients\" ADD COLUMN \"hold_reason\" text;",
+      "\nALTER TABLE \"clients\" ADD COLUMN \"hold_until\" date;",
+      "\nALTER TABLE \"clients\" ADD COLUMN \"hold_by\" text;",
+      "\nALTER TABLE \"projects\" ADD COLUMN \"held_from_status\" text;",
+      "\nALTER TABLE \"clients\" ADD CONSTRAINT \"clients_hold_by_user_id_fk\" FOREIGN KEY (\"hold_by\") REFERENCES \"public\".\"user\"(\"id\") ON DELETE set null ON UPDATE no action;",
+      "\nALTER TABLE \"clients\" ADD CONSTRAINT \"client_hold_chk\" CHECK (\"clients\".\"on_hold_at\" is not null or (\"clients\".\"hold_reason\" is null and \"clients\".\"hold_until\" is null and \"clients\".\"hold_by\" is null));",
+      "\nALTER TABLE \"clients\" ADD CONSTRAINT \"client_hold_reason_chk\" CHECK (\"clients\".\"hold_reason\" is null or char_length(\"clients\".\"hold_reason\") <= 300);",
+      "\nALTER TABLE \"projects\" ADD CONSTRAINT \"project_held_from_chk\" CHECK (\"projects\".\"held_from_status\" is null or (\"projects\".\"held_from_status\" in ('planned', 'active') and \"projects\".\"status\" = 'on_hold'));"
+    ],
+    "bps": true,
+    "folderMillis": 1797299469714,
+    "hash": "e996d41aa805d1a2063500a249498cf7e8cf08f72a1eb695f04004fdabaeb0a4"
   }
 ];

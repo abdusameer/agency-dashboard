@@ -1,7 +1,7 @@
 // The CRM: contacts at each client, deals moving through the sales pipeline,
 // and a log of every call, email, text and meeting. Everyone in the workspace
 // sees and works the same pipeline; deleting deals is for owners and admins.
-import { and, asc, desc, eq, inArray, lte, ne, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lte, ne, sql, type SQL } from 'drizzle-orm';
 import { db, isUniqueViolation, schema, type Queryable, type Tx } from '../db/client.ts';
 import { ApiError, forbidden, notFound } from '../http.ts';
 import { logActivity } from './activity.ts';
@@ -151,9 +151,22 @@ const dealSelect = {
   clientName: C.name,
   contactName: K.name,
   lastContactAt: sql<Date | null>`(select max(${I.occurredAt}) from ${I} where ${I.dealId} = ${D.id} and ${I.kind} <> 'note')`.mapWith((v) => (v ? new Date(v) : null)),
+  clientOnHold: sql<boolean>`${C.onHoldAt} is not null`.mapWith(Boolean),
 };
 
-const toDeal = ({ d, clientName, contactName, lastContactAt }: { d: typeof D.$inferSelect; clientName: string | null; contactName: string | null; lastContactAt: Date | null }): Deal => ({
+const toDeal = ({
+  d,
+  clientName,
+  contactName,
+  lastContactAt,
+  clientOnHold,
+}: {
+  d: typeof D.$inferSelect;
+  clientName: string | null;
+  contactName: string | null;
+  lastContactAt: Date | null;
+  clientOnHold: boolean;
+}): Deal => ({
   id: d.id,
   clientId: d.clientId,
   clientName: clientName ?? '',
@@ -172,6 +185,7 @@ const toDeal = ({ d, clientName, contactName, lastContactAt }: { d: typeof D.$in
   closedAt: d.closedAt?.toISOString() ?? null,
   projectId: d.projectId,
   lastContactAt: lastContactAt?.toISOString() ?? null,
+  clientOnHold: !!clientOnHold,
   version: d.version,
   createdBy: d.createdBy,
   createdAt: d.createdAt.toISOString(),
@@ -195,7 +209,8 @@ export async function listDeals(orgId: string, opts: DealQuery = {}): Promise<De
   const stages = opts.stage?.split(',').filter(Boolean);
   if (stages?.length) conds.push(inArray(D.stage, stages));
   if (opts.open || opts.followUpBy) conds.push(inArray(D.stage, OPEN_STAGES));
-  if (opts.followUpBy) conds.push(lte(D.followUpOn, opts.followUpBy));
+  // Nobody chases a business that has put the work on hold.
+  if (opts.followUpBy) conds.push(lte(D.followUpOn, opts.followUpBy), isNull(C.onHoldAt));
   if (opts.clientId) conds.push(eq(D.clientId, opts.clientId));
   if (opts.ownerId) conds.push(eq(D.ownerId, opts.ownerId));
   if (opts.ids) conds.push(inArray(D.id, opts.ids.length ? opts.ids : ['00000000-0000-0000-0000-000000000000']));
@@ -367,9 +382,10 @@ export async function pipelineSummary(orgId: string, today: string, monthStart: 
       wonCount: sql<number>`count(*) filter (where ${wonThisMonth})`.mapWith(Number),
       wonOneTime: sql<number>`coalesce(sum(${D.valueCents}) filter (where ${wonThisMonth} and ${D.billing} = 'one_time'), 0)`.mapWith(Number),
       wonMonthly: sql<number>`coalesce(sum(${D.valueCents}) filter (where ${wonThisMonth} and ${D.billing} = 'monthly'), 0)`.mapWith(Number),
-      due: sql<number>`count(*) filter (where ${open} and ${D.followUpOn} <= ${today})`.mapWith(Number),
+      due: sql<number>`count(*) filter (where ${open} and ${D.followUpOn} <= ${today} and ${C.onHoldAt} is null)`.mapWith(Number),
     })
     .from(D)
+    .innerJoin(C, eq(C.id, D.clientId))
     .where(eq(D.orgId, orgId));
   return {
     openCount: r.openCount,

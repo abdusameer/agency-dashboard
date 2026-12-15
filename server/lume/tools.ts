@@ -77,6 +77,7 @@ export function taskForModel(ctx: LumeCtx, t: Task) {
     assignee_ids: t.assigneeIds,
     project: t.projectName,
     project_id: t.projectId,
+    paused_on_hold: t.onHold || undefined,
     added_by: t.createdBy ? (ctx.memberNames.get(t.createdBy) ?? 'former member') : undefined,
     checklist: t.checklist.total ? `${t.checklist.done}/${t.checklist.total} done` : undefined,
   };
@@ -429,6 +430,7 @@ async function dispatch(ctx: LumeCtx, name: string, raw: unknown): Promise<unkno
           contact: c.contactName,
           projects: c.projectCount,
           open_deals: c.openDeals,
+          on_hold: c.hold ? { since: formatInstant(c.hold.since, ctx.tz, { month: 'short', day: 'numeric', year: 'numeric' }), reason: c.hold.reason ?? undefined, expected_back: c.hold.until ?? undefined } : undefined,
           last_contacted: c.lastTouchAt ? formatInstant(c.lastTouchAt, ctx.tz, { month: 'short', day: 'numeric' }) : 'never',
         })),
       };
@@ -459,6 +461,7 @@ async function dispatch(ctx: LumeCtx, name: string, raw: unknown): Promise<unkno
         client_id: detail.id,
         name: detail.name,
         status: detail.status,
+        on_hold: detail.hold ? { since: formatInstant(detail.hold.since, ctx.tz, { month: 'short', day: 'numeric', year: 'numeric' }), reason: detail.hold.reason ?? undefined, expected_back: detail.hold.until ?? undefined } : undefined,
         website: detail.website ?? undefined,
         notes: detail.notes?.slice(0, 1500) ?? undefined,
         contacts: detail.contacts.map((k) => ({ contact_id: k.id, name: k.name, email: k.email ?? undefined, phone: k.phone ?? undefined, role: k.role ?? undefined, primary: k.isPrimary || undefined })),
@@ -472,7 +475,8 @@ async function dispatch(ctx: LumeCtx, name: string, raw: unknown): Promise<unkno
           owner: d.ownerId ? (ctx.memberNames.get(d.ownerId) ?? 'former member') : 'unassigned',
           contact: d.contactName ?? undefined,
           next_step: d.nextStep ?? undefined,
-          follow_up: d.stage === 'won' || d.stage === 'lost' || !d.followUpOn ? undefined : dueLabel(d.followUpOn, ctx.today),
+          follow_up: d.stage === 'won' || d.stage === 'lost' || !d.followUpOn || d.clientOnHold ? undefined : dueLabel(d.followUpOn, ctx.today),
+          client_on_hold: d.clientOnHold || undefined,
           won_on: d.stage === 'won' && d.closedAt ? formatInstant(d.closedAt, ctx.tz, { month: 'short', day: 'numeric', year: 'numeric' }) : undefined,
           lost_reason: d.lostReason ?? undefined,
         })),
@@ -522,7 +526,8 @@ async function dispatch(ctx: LumeCtx, name: string, raw: unknown): Promise<unkno
           contact: d.contactName ?? undefined,
           source: sourceLabel(d.source),
           next_step: d.nextStep ?? undefined,
-          follow_up: d.stage === 'won' || d.stage === 'lost' || !d.followUpOn ? undefined : dueLabel(d.followUpOn, ctx.today),
+          follow_up: d.stage === 'won' || d.stage === 'lost' || !d.followUpOn || d.clientOnHold ? undefined : dueLabel(d.followUpOn, ctx.today),
+          client_on_hold: d.clientOnHold || undefined,
           lost_reason: d.lostReason ?? undefined,
         })),
         recent_contact_log: log.length
