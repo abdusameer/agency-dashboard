@@ -4,8 +4,9 @@ import { useMembers } from '../lib/queries.ts';
 import { firstName, relativeTime } from '../lib/format.ts';
 
 export function useMemberLookup() {
-  const members = useMembers().data ?? [];
-  return (id: string | null | undefined) => (id ? (members.find((m) => m.id === id) ?? { id, name: 'Former member', avatarUrl: null }) : null);
+  const members = useMembers().data;
+  // Nobody until the list has loaded, rather than everyone as a former member.
+  return (id: string | null | undefined) => (id && members ? (members.find((m) => m.id === id) ?? { id, name: 'Former member', avatarUrl: null }) : null);
 }
 
 /**

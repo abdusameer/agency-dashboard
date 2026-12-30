@@ -7,6 +7,7 @@ import { Icon } from '../../lib/icons.tsx';
 import { api, errorMessage } from '../../lib/api.ts';
 import { authClient } from '../../lib/auth.ts';
 import { keys } from '../../lib/queries.ts';
+import { tabWorkspace } from '../../lib/workspace.ts';
 import { ROLE_LABEL } from '../../../shared/permissions.ts';
 import type { Me } from '../../../shared/types.ts';
 
@@ -31,6 +32,7 @@ export function PendingPage({ me }: { me: Me }) {
     setError(null);
     try {
       await api.post(`/me/invitations/${id}/accept`);
+      tabWorkspace.set(null);
       await qc.invalidateQueries({ queryKey: keys.me });
       navigate('/app', { replace: true });
     } catch (err) {

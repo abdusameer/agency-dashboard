@@ -118,11 +118,19 @@ export const organizations = pgTable(
     defaultTargetCents: bigint('default_target_cents', { mode: 'number' }).notNull().default(50_000),
     membersSeeProfit: boolean('members_see_profit').notNull().default(true),
     isDemo: boolean('is_demo').notNull().default(false),
+    /** The agency's own CRM, or the CRM for an app being built. Decides the pages and wording. */
+    kind: text('kind').notNull().default('agency'),
+    /** One or two sentences on what the app is, shown to the team and to Lume. */
+    about: text('about'),
+    /** The app's repository, as owner/name, shown on the Progress page. */
+    githubRepo: text('github_repo'),
     createdAt: created(),
     updatedAt: updated(),
   },
   (t) => [
     check('org_week_start_chk', sql`${t.weekStartsOn} in (0, 1)`),
+    check('org_about_chk', sql`${t.about} is null or char_length(${t.about}) <= 300`),
+    check('org_kind_chk', sql`${t.kind} in ('agency', 'app')`),
     check('org_target_chk', sql`${t.defaultTargetCents} > 0`),
     check('org_name_chk', sql`char_length(${t.name}) between 1 and 80`),
   ],
@@ -355,9 +363,9 @@ export const deals = pgTable(
     uniqueIndex('deal_idempotency_uq').on(t.orgId, t.idempotencyKey),
     check('deal_title_chk', sql`char_length(${t.title}) between 1 and 160`),
     check('deal_stage_chk', sql`${t.stage} in ('new', 'contacted', 'audit', 'proposal', 'won', 'lost')`),
-    check('deal_service_chk', sql`${t.service} in ('website', 'receptionist', 'text_back', 'crm', 'follow_up', 'other')`),
+    check('deal_service_chk', sql`${t.service} in ('website', 'receptionist', 'text_back', 'crm', 'follow_up', 'other', 'user', 'tester', 'creator', 'business', 'investor', 'partner')`),
     check('deal_billing_chk', sql`${t.billing} in ('one_time', 'monthly')`),
-    check('deal_source_chk', sql`${t.source} in ('website_audit', 'referral', 'outreach', 'other')`),
+    check('deal_source_chk', sql`${t.source} in ('website_audit', 'referral', 'outreach', 'other', 'social', 'in_person')`),
     check('deal_value_chk', sql`${t.valueCents} is null or (${t.valueCents} >= 0 and ${t.valueCents} <= 100000000)`),
     check('deal_closed_chk', sql`(${t.stage} in ('won', 'lost')) = (${t.closedAt} is not null)`),
     index('deal_org_stage_idx').on(t.orgId, t.stage),
@@ -832,3 +840,88 @@ export const mcpConnections = pgTable('mcp_connections', {
   primaryKey({ columns: [t.orgId, t.userId, t.provider] }),
   foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [memberships.orgId, memberships.userId] }).onDelete('cascade'),
 ]);
+
+// ─── App workspaces: roadmap and feedback ────────────────────────────────
+
+/** Something to build, improve or fix in the app. */
+export const features = pgTable(
+  'features',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    details: text('details').notNull().default(''),
+    kind: text('kind').notNull().default('feature'),
+    stage: text('stage').notNull().default('idea'),
+    priority: text('priority').notNull().default('medium'),
+    ownerId: text('owner_id').references(() => user.id, { onDelete: 'set null' }),
+    targetDate: date('target_date', { mode: 'string' }),
+    shippedAt: ts('shipped_at'),
+    idempotencyKey: text('idempotency_key'),
+    version: integer('version').notNull().default(1),
+    createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+    updatedBy: text('updated_by').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [
+    uniqueIndex('feature_idempotency_uq').on(t.orgId, t.idempotencyKey),
+    check('feature_title_chk', sql`char_length(${t.title}) between 1 and 160`),
+    check('feature_details_chk', sql`char_length(${t.details}) <= 10000`),
+    check('feature_kind_chk', sql`${t.kind} in ('feature', 'improvement', 'bug')`),
+    check('feature_stage_chk', sql`${t.stage} in ('idea', 'planned', 'building', 'testing', 'shipped')`),
+    check('feature_priority_chk', sql`${t.priority} in ('low', 'medium', 'high')`),
+    check('feature_shipped_chk', sql`(${t.stage} = 'shipped') = (${t.shippedAt} is not null)`),
+    index('feature_org_stage_idx').on(t.orgId, t.stage),
+  ],
+);
+
+/** Which roadmap item a pull request builds. Each pull request belongs to one item at most. */
+export const featurePulls = pgTable(
+  'feature_pulls',
+  {
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    number: integer('number').notNull(),
+    featureId: uuid('feature_id')
+      .notNull()
+      .references(() => features.id, { onDelete: 'cascade' }),
+    createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: created(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.number] }), check('feature_pull_number_chk', sql`${t.number} > 0`), index('feature_pull_feature_idx').on(t.featureId)],
+);
+
+/** What someone said about the app, linked to who said it and what it's about. */
+export const feedback = pgTable(
+  'feedback',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    body: text('body').notNull(),
+    kind: text('kind').notNull().default('idea'),
+    status: text('status').notNull().default('new'),
+    clientId: uuid('client_id').references(() => clients.id, { onDelete: 'set null' }),
+    featureId: uuid('feature_id').references(() => features.id, { onDelete: 'set null' }),
+    idempotencyKey: text('idempotency_key'),
+    version: integer('version').notNull().default(1),
+    createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+    updatedBy: text('updated_by').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [
+    uniqueIndex('feedback_idempotency_uq').on(t.orgId, t.idempotencyKey),
+    check('feedback_body_chk', sql`char_length(${t.body}) between 1 and 4000`),
+    check('feedback_kind_chk', sql`${t.kind} in ('idea', 'problem', 'praise', 'question')`),
+    check('feedback_status_chk', sql`${t.status} in ('new', 'noted', 'done')`),
+    index('feedback_org_idx').on(t.orgId, t.createdAt),
+    index('feedback_feature_idx').on(t.featureId),
+    index('feedback_client_idx').on(t.clientId),
+  ],
+);

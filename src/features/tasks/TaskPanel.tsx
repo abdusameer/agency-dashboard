@@ -14,7 +14,7 @@ import { api, ApiRequestError, errorMessage } from '../../lib/api.ts';
 import { invalidateWork, keys, useMembers, useProjects, useTask } from '../../lib/queries.ts';
 import { relativeTime } from '../../lib/format.ts';
 import { useUI } from '../shell/ui.tsx';
-import { can, useMeData } from '../shell/me.tsx';
+import { can, useMeData, useWords } from '../shell/me.tsx';
 import { STATUSES, useTaskActions } from './taskUtils.ts';
 import { CHECKLIST_TEMPLATES } from '../../../shared/templates.ts';
 import type { ChecklistItem, Priority, TaskConflict, TaskDetail, TaskStatus } from '../../../shared/types.ts';
@@ -35,6 +35,7 @@ const FIELD_LABEL: Record<string, string> = {
 export function TaskPanel() {
   const ui = useUI();
   const q = useTask(ui.taskId);
+  const w = useWords();
   return (
     <Dialog
       open={Boolean(ui.taskId)}
@@ -42,7 +43,7 @@ export function TaskPanel() {
       variant="panel"
       size="lg"
       eyebrow="Task"
-      title={q.data ? (q.data.projectName ?? 'No project') : q.isError ? 'Task unavailable' : 'Loading task…'}
+      title={q.data ? (q.data.projectName ?? (w.app ? 'Task' : 'No project')) : q.isError ? 'Task unavailable' : 'Loading task…'}
       headerAside={q.data ? <TaskMenu task={q.data} /> : null}
     >
       {q.isPending && ui.taskId && (
@@ -98,7 +99,8 @@ function TaskEditor({ task }: { task: TaskDetail }) {
   const qc = useQueryClient();
   const toast = useToast();
   const members = useMembers().data ?? [];
-  const projects = useProjects().data ?? [];
+  const w = useWords();
+  const projects = useProjects(undefined, !w.app).data ?? [];
   const [status, setSaveStatus] = useState<SaveStatus>('idle');
   const [conflict, setConflict] = useState<{ conflicts: TaskConflict[]; changes: Record<string, unknown> } | null>(null);
   const [lastFailed, setLastFailed] = useState<{ changes: Record<string, unknown>; base: Record<string, unknown> } | null>(null);
@@ -218,7 +220,8 @@ function TaskEditor({ task }: { task: TaskDetail }) {
         <Field label="Time" htmlFor="task-time" optional>
           <input id="task-time" type="time" className="input" value={task.dueTime ?? ''} disabled={!task.dueDate} onChange={(e) => saveField('dueTime', e.target.value || null)} />
         </Field>
-        <Field label="Project" htmlFor="task-project" className="span-2">
+        {!w.app && (
+<Field label="Project" htmlFor="task-project" className="span-2">
           <select id="task-project" className="select" value={task.projectId ?? ''} onChange={(e) => saveField('projectId', e.target.value || null)}>
             <option value="">No project</option>
             {projects
@@ -231,6 +234,7 @@ function TaskEditor({ task }: { task: TaskDetail }) {
               ))}
           </select>
         </Field>
+)}
       </div>
 
       <Field label="Description" htmlFor="task-desc">

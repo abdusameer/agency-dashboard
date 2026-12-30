@@ -8,13 +8,14 @@ import { errorMessage } from '../../lib/api.ts';
 import { useEvents, useMembers, useProjects, useTasks } from '../../lib/queries.ts';
 import { storage } from '../../lib/theme.ts';
 import { useUI } from '../shell/ui.tsx';
-import { tzOf, useMeData } from '../shell/me.tsx';
+import { tzOf, useMeData, useWords } from '../shell/me.tsx';
 import { HOUR_PX, SNAP_MIN, layoutDay, minutesToHHMM, nowMinutes, onDay, rangeFor, stepDate, type CalView } from './calUtils.ts';
 import { ScopeDialog } from './EventDetails.tsx';
 import { useReschedule, type MoveTarget } from './useReschedule.ts';
 import { formatTime12 } from '../tasks/taskUtils.ts';
 import { formatISO, formatInstant, formatMonth, minutesInZone, monthKey, todayIn, weekday } from '../../../shared/dates.ts';
 import type { EventOccurrence, Task } from '../../../shared/types.ts';
+import { setPageTitle } from '../../lib/workspace.ts';
 
 const prefs = storage<{ view: CalView; showTasks: boolean; showEvents: boolean }>('lumera.calendar', { view: 'month', showTasks: true, showEvents: true });
 const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -35,7 +36,8 @@ export function CalendarPage() {
   const projectId = params.get('project') ?? undefined;
   const memberId = params.get('member') ?? undefined;
   const members = useMembers().data ?? [];
-  const projects = useProjects().data ?? [];
+  const w = useWords();
+  const projects = useProjects(undefined, !w.app).data ?? [];
   const weekStartsOn = me.workspace!.weekStartsOn;
   const range = rangeFor(view, date, weekStartsOn, agendaDays);
 
@@ -53,7 +55,7 @@ export function CalendarPage() {
     );
 
   useEffect(() => {
-    document.title = 'Calendar · Lumera Creative';
+    setPageTitle('Calendar');
   }, []);
   useEffect(() => prefs.set({ view, showTasks, showEvents }), [view, showTasks, showEvents]);
 
@@ -161,7 +163,9 @@ export function CalendarPage() {
         <button type="button" className={`filter-chip ${showTasks ? 'is-on' : ''}`} aria-pressed={showTasks} onClick={() => setShowTasks((v) => !v)}>
           <span className="legend-task" aria-hidden="true" /> Tasks due
         </button>
-        <label className="sr-only" htmlFor="cal-project">
+        {!w.app && (
+<>
+<label className="sr-only" htmlFor="cal-project">
           Project
         </label>
         <select id="cal-project" className="select select-sm" value={projectId ?? ''} onChange={(e) => set({ project: e.target.value || null })}>
@@ -172,6 +176,8 @@ export function CalendarPage() {
             </option>
           ))}
         </select>
+</>
+)}
         {scope === 'team' && (
           <>
             <label className="sr-only" htmlFor="cal-member">

@@ -17,7 +17,7 @@ export function Gate({ need, children }: { need: 'user' | 'workspace'; children:
   useEffect(
     () =>
       onSessionProblem((code) => {
-        if (code === 'locked') void qc.invalidateQueries({ queryKey: keys.me });
+        if (code === 'locked' || code === 'wrong_workspace') void qc.invalidateQueries({ queryKey: keys.me });
         else {
           qc.clear();
           navigate(`/signin?next=${encodeURIComponent(location.pathname + location.search)}&expired=1`, { replace: true });

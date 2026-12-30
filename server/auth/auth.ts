@@ -23,7 +23,7 @@ async function requireInvitation(token: unknown, email: string) {
     });
     if (invitation?.status === 'open' && invitation.email === email.trim().toLowerCase()) return;
   }
-  throw new APIError('FORBIDDEN', { message: 'Open a current Lumera staff invitation sent to this email address.', code: 'INVITATION_REQUIRED' });
+  throw new APIError('FORBIDDEN', { message: 'Open a current invitation sent to this email address.', code: 'INVITATION_REQUIRED' });
 }
 
 export const auth = betterAuth({

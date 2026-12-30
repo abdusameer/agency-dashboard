@@ -15,6 +15,7 @@ import { checkBudget, usageToday } from '../lume/usage.ts';
 import { enforce } from '../ratelimit.ts';
 import { todayIn, isValidTimeZone } from '../../shared/dates.ts';
 import { lumeChatSchema } from '../../shared/schemas.ts';
+import type { WorkspaceKind } from '../../shared/crm.ts';
 import type { LumeCtx } from '../lume/tools.ts';
 import type { LumeStreamEvent } from '../../shared/types.ts';
 
@@ -25,6 +26,8 @@ async function buildCtx(c: Context<AppEnv>, page = 'other', tzOverride?: string)
   return {
     orgId: c.get('org').id,
     orgName: c.get('org').name,
+    orgKind: c.get('org').kind as WorkspaceKind,
+    orgAbout: c.get('org').about,
     userId: c.get('user').id,
     userName: c.get('user').name,
     role: c.get('role'),

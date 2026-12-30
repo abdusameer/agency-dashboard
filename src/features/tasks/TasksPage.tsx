@@ -8,11 +8,12 @@ import { useMembers, useProjects, useTaskPages, type TaskParams } from '../../li
 import { errorMessage } from '../../lib/api.ts';
 import { storage } from '../../lib/theme.ts';
 import { useUI } from '../shell/ui.tsx';
-import { tzOf, useMeData } from '../shell/me.tsx';
+import { tzOf, useMeData, useWords } from '../shell/me.tsx';
 import { TaskRow, PriorityDot, AssigneeStack } from './TaskRow.tsx';
 import { STATUSES, dueInfo, useTaskActions } from './taskUtils.ts';
 import { todayIn } from '../../../shared/dates.ts';
 import type { Task, TaskStatus, TaskView } from '../../../shared/types.ts';
+import { setPageTitle } from '../../lib/workspace.ts';
 
 const VIEWS: { value: TaskView; label: string }[] = [
   { value: 'mine', label: 'My tasks' },
@@ -33,7 +34,8 @@ export function TasksPage() {
   const [layout, setLayout] = useState<'list' | 'board'>(layoutPref.get());
   const [q, setQ] = useState(params.get('q') ?? '');
   const members = useMembers().data ?? [];
-  const projects = useProjects().data ?? [];
+  const w = useWords();
+  const projects = useProjects(undefined, !w.app).data ?? [];
 
   const set = (k: string, v: string | null) =>
     setParams(
@@ -54,7 +56,7 @@ export function TasksPage() {
   }, [q]);
 
   useEffect(() => {
-    document.title = 'Tasks · Lumera Creative';
+    setPageTitle('Tasks');
   }, []);
 
   const filters: TaskParams = {
@@ -113,7 +115,9 @@ export function TasksPage() {
           </label>
           <input id="task-search" className="input" placeholder="Search tasks" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <label className="sr-only" htmlFor="f-project">
+        {!w.app && (
+<>
+<label className="sr-only" htmlFor="f-project">
           Project
         </label>
         <select id="f-project" className="select select-sm" value={params.get('project') ?? ''} onChange={(e) => set('project', e.target.value || null)}>
@@ -124,6 +128,8 @@ export function TasksPage() {
             </option>
           ))}
         </select>
+</>
+)}
         {view !== 'mine' && (
           <>
             <label className="sr-only" htmlFor="f-assignee">
@@ -202,7 +208,7 @@ export function TasksPage() {
               ) : undefined
             }
           >
-            {activeFilters ? 'Try clearing a filter.' : view === 'overdue' ? 'Every open task is on schedule.' : 'Add work you need to track, or ask Lume to draft a task list for a project.'}
+            {activeFilters ? 'Try clearing a filter.' : view === 'overdue' ? 'Every open task is on schedule.' : 'Add work you need to track, or ask Lume to draft a task list.'}
           </EmptyState>
         </div>
       ) : layout === 'list' ? (

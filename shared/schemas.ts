@@ -53,14 +53,39 @@ export const securitySchema = z.object({ autoLockMinutes: z.number().int().min(1
 // ─── Workspace ───────────────────────────────────────────────────────────
 
 
+const aboutSchema = z
+  .string()
+  .trim()
+  .max(300, 'Keep this under 300 characters.')
+  .transform((v) => (v === '' ? null : v))
+  .nullable();
+
+/** A new workspace for an app being built. */
+export const newWorkspaceSchema = z.object({ name: z.string().trim().min(2, 'Enter a name.').max(80), about: aboutSchema.optional() });
+
+/** "owner/name", also accepted as a pasted github.com address. */
+const githubRepoSchema = z
+  .string()
+  .trim()
+  .max(200)
+  .transform((v) => v.replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '').replace(/(\.git)?\/?$/, ''))
+  .refine((v) => v === '' || (/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/.test(v) && !/\/\.{1,2}$/.test(v)), 'Enter it as owner/name, for example acme/mobile-app.')
+  .transform((v) => v || null)
+  .nullable();
+
 export const workspaceSchema = z
   .object({
     name: z.string().trim().min(2).max(80),
     timezone: timezoneSchema,
     weekStartsOn: z.union([z.literal(0), z.literal(1)]),
     membersSeeProfit: z.boolean(),
+    about: aboutSchema,
+    githubRepo: githubRepoSchema,
   })
   .partial();
+
+/** Link a pull request to a roadmap item, add it as a new one, or unlink it. */
+export const pullLinkSchema = z.object({ featureId: z.union([uuidSchema, z.literal('new')]).nullable() });
 
 export const inviteSchema = z.object({ email: emailSchema, role: z.enum(['admin', 'member']) });
 export const roleSchema = z.object({ role: z.enum(['owner', 'admin', 'member']) });
@@ -113,15 +138,18 @@ export const contactPatchSchema = contactSchema.partial();
 
 export const dealStageSchema = z.enum(['new', 'contacted', 'audit', 'proposal', 'won', 'lost']);
 
+const dealServiceSchema = z.enum(['website', 'receptionist', 'text_back', 'crm', 'follow_up', 'other', 'user', 'tester', 'creator', 'business', 'investor', 'partner']);
+const dealSourceSchema = z.enum(['website_audit', 'referral', 'outreach', 'other', 'social', 'in_person']);
 const dealFields = {
   title: z.string().trim().min(1, 'Name the deal.').max(160),
   clientId: uuidSchema.optional(),
   contactId: uuidSchema.nullable().optional(),
-  service: z.enum(['website', 'receptionist', 'text_back', 'crm', 'follow_up', 'other']).default('website'),
+  /** Checked against the workspace's own list; defaults to its first. */
+  service: dealServiceSchema.optional(),
   stage: dealStageSchema.default('new'),
   valueCents: z.number().int().min(0, 'The value can’t be negative.').max(100_000_000, 'Keep the value under $1,000,000.').nullable().optional(),
   billing: z.enum(['one_time', 'monthly']).default('one_time'),
-  source: z.enum(['website_audit', 'referral', 'outreach', 'other']).default('other'),
+  source: dealSourceSchema.default('other'),
   ownerId: z.string().min(1).max(64).nullable().optional(),
   nextStep: optText(300),
   followUpOn: isoDateSchema.nullable().optional(),
@@ -146,11 +174,11 @@ export const dealPatchSchema = z.object({
     .object({
       title: dealFields.title,
       contactId: dealFields.contactId,
-      service: z.enum(['website', 'receptionist', 'text_back', 'crm', 'follow_up', 'other']),
+      service: dealServiceSchema,
       stage: dealStageSchema,
       valueCents: dealFields.valueCents,
       billing: z.enum(['one_time', 'monthly']),
-      source: z.enum(['website_audit', 'referral', 'outreach', 'other']),
+      source: dealSourceSchema,
       ownerId: dealFields.ownerId,
       nextStep: dealFields.nextStep,
       followUpOn: dealFields.followUpOn,
@@ -353,7 +381,7 @@ export const LUME_MAX_INPUT_CHARS = 4000;
 export const lumeChatSchema = z.object({
   conversationId: uuidSchema.nullable().optional(),
   message: z.string().trim().min(1, 'Type a message first.').max(LUME_MAX_INPUT_CHARS, `Keep messages under ${LUME_MAX_INPUT_CHARS.toLocaleString()} characters.`),
-  page: z.enum(['dashboard', 'calendar', 'tasks', 'projects', 'project', 'clients', 'client', 'pipeline', 'profit', 'settings', 'other']).default('other'),
+  page: z.enum(['dashboard', 'calendar', 'tasks', 'projects', 'project', 'clients', 'client', 'pipeline', 'profit', 'roadmap', 'progress', 'feedback', 'settings', 'other']).default('other'),
   timezone: timezoneSchema.optional(),
   retryOf: uuidSchema.optional(),
   /** One-off model choice for this message only. Without it Lume uses the default (Haiku), unless the message says "use Sonnet". */
@@ -379,3 +407,43 @@ export const notePatchSchema = z.object({
   body: noteFields.body.optional(),
   pinned: noteFields.pinned.optional(),
 });
+
+// ─── Roadmap & feedback ──────────────────────────────────────────────────
+
+const featureFields = {
+  title: z.string().trim().min(1, 'Name it.').max(160),
+  details: z.string().trim().max(10_000, 'Keep the details under 10,000 characters.'),
+  kind: z.enum(['feature', 'improvement', 'bug']),
+  stage: z.enum(['idea', 'planned', 'building', 'testing', 'shipped']),
+  priority: z.enum(['low', 'medium', 'high']),
+  ownerId: z.string().min(1).max(64).nullable(),
+  targetDate: isoDateSchema.nullable(),
+};
+export const featureSchema = z.object({
+  title: featureFields.title,
+  details: featureFields.details.default(''),
+  kind: featureFields.kind.default('feature'),
+  stage: featureFields.stage.default('idea'),
+  priority: featureFields.priority.default('medium'),
+  ownerId: featureFields.ownerId.optional(),
+  targetDate: featureFields.targetDate.optional(),
+  idempotencyKey: z.string().min(8).max(80).optional(),
+});
+export const featurePatchSchema = z.object({ version: z.number().int().min(1), changes: z.object(featureFields).partial() });
+
+const feedbackFields = {
+  body: z.string().trim().min(1, 'Write what they said.').max(4000, 'Keep feedback under 4,000 characters.'),
+  kind: z.enum(['idea', 'problem', 'praise', 'question']),
+  status: z.enum(['new', 'noted', 'done']),
+  clientId: uuidSchema.nullable(),
+  featureId: uuidSchema.nullable(),
+};
+export const feedbackSchema = z.object({
+  body: feedbackFields.body,
+  kind: feedbackFields.kind.default('idea'),
+  status: feedbackFields.status.default('new'),
+  clientId: feedbackFields.clientId.optional(),
+  featureId: feedbackFields.featureId.optional(),
+  idempotencyKey: z.string().min(8).max(80).optional(),
+});
+export const feedbackPatchSchema = z.object({ version: z.number().int().min(1), changes: z.object(feedbackFields).partial() });

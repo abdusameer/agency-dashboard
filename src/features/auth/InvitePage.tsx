@@ -6,16 +6,17 @@ import { AuthLayout } from './AuthLayout.tsx';
 import { Button, Notice, Skeleton } from '../../components/ui.tsx';
 import { api, errorMessage } from '../../lib/api.ts';
 import { authClient } from '../../lib/auth.ts';
-import { keys } from '../../lib/queries.ts';
+import { fetchMe, keys } from '../../lib/queries.ts';
+import { tabWorkspace } from '../../lib/workspace.ts';
 import { ROLE_LABEL, ROLE_SUMMARY } from '../../../shared/permissions.ts';
-import type { InviteLookup, Me } from '../../../shared/types.ts';
+import type { InviteLookup } from '../../../shared/types.ts';
 
 export function InvitePage() {
   const { token = '' } = useParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const invite = useQuery({ queryKey: ['invite', token], queryFn: () => api.get<InviteLookup>(`/invites/${token}`), retry: false });
-  const me = useQuery({ queryKey: keys.me, queryFn: () => api.get<Me>('/me'), retry: false });
+  const me = useQuery({ queryKey: keys.me, queryFn: fetchMe, retry: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -24,6 +25,8 @@ export function InvitePage() {
     setError(null);
     try {
       await api.post(`/invites/${token}/accept`);
+      // Open the workspace they just joined, not the one this tab last showed.
+      tabWorkspace.set(null);
       await qc.invalidateQueries({ queryKey: keys.me });
       navigate(me.data?.profile.onboarded ? '/app' : '/onboarding', { replace: true });
     } catch (err) {
@@ -57,9 +60,11 @@ export function InvitePage() {
     );
 
   const inv = invite.data;
+  const brand = { name: inv.orgName, kind: inv.orgKind };
   if (inv.status !== 'open')
     return (
       <AuthLayout
+        brand={brand}
         title={inv.status === 'accepted' ? 'Invitation already used' : inv.status === 'expired' ? 'Invitation expired' : 'Invitation cancelled'}
         subtitle={inv.status === 'accepted' ? 'This invitation has already been accepted. Sign in to open the workspace.' : `Ask ${inv.invitedBy ?? 'an admin'} to send you a new invitation to ${inv.orgName}.`}
       >
@@ -69,10 +74,10 @@ export function InvitePage() {
       </AuthLayout>
     );
 
-  if (!me.isSuccess) return <JoinStaffForm token={token} email={inv.email} />;
+  if (!me.isSuccess) return <JoinStaffForm token={token} email={inv.email} brand={brand} />;
   const matches = me.data.user.email.toLowerCase() === inv.email;
   return (
-    <AuthLayout eyebrow="Invitation" title={`Join ${inv.orgName}`} subtitle={`${inv.invitedBy ?? 'A teammate'} invited ${inv.email} to join as ${inv.role === 'member' ? 'a member' : 'an ' + ROLE_LABEL[inv.role].toLowerCase()}.`}>
+    <AuthLayout brand={brand} eyebrow="Invitation" title={`Join ${inv.orgName}`} subtitle={`${inv.invitedBy ?? 'A teammate'} invited ${inv.email} to join as ${inv.role === 'member' ? 'a member' : 'an ' + ROLE_LABEL[inv.role].toLowerCase()}.`}>
       <div className="invite-role">
         <span className="tag tag-violet">{ROLE_LABEL[inv.role]}</span>
         <p>{ROLE_SUMMARY[inv.role]}</p>

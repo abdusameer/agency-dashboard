@@ -1,5 +1,6 @@
 // Tasks: assignees, checklist (subtasks), comments, field-level conflict
 // detection for shared editing, soft delete with undo.
+import type { WorkspaceKind } from '../../shared/crm.ts';
 import { and, asc, count, desc, eq, exists, gte, ilike, inArray, isNotNull, isNull, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { db, isUniqueViolation, schema, type Queryable } from '../db/client.ts';
 import { ApiError, forbidden, notFound } from '../http.ts';
@@ -15,6 +16,7 @@ const T = schema.tasks;
 
 export interface Actor {
   orgId: string;
+  kind: WorkspaceKind;
   userId: string;
   userName: string;
   canDeleteAny: boolean;

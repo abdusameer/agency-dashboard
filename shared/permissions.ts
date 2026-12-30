@@ -6,6 +6,7 @@ export const ROLES: Role[] = ['owner', 'admin', 'member'];
 
 export type Permission =
   | 'workspace.manage' // name, timezone, defaults
+  | 'workspace.connect' // choose the GitHub repository read with the server's key
   | 'members.invite'
   | 'members.manage' // change roles, remove people
   | 'members.manageOwners' // grant or remove the owner role
@@ -41,7 +42,7 @@ const ADMIN: Permission[] = [
 ];
 
 const GRANTS: Record<Role, Set<Permission>> = {
-  owner: new Set<Permission>([...ADMIN, 'members.manageOwners']),
+  owner: new Set<Permission>([...ADMIN, 'members.manageOwners', 'workspace.connect']),
   admin: new Set<Permission>(ADMIN),
   member: new Set<Permission>([]),
 };
@@ -63,7 +64,7 @@ export function permissionsFor(ctx: PermissionContext): Permission[] {
 
 export const ROLE_LABEL: Record<Role, string> = { owner: 'Owner', admin: 'Admin', member: 'Member' };
 export const ROLE_SUMMARY: Record<Role, string> = {
-  owner: 'Everything admins can do, plus granting or removing ownership.',
+  owner: 'Everything admins can do, plus granting or removing ownership and connecting GitHub.',
   admin: 'Manages people, workspace settings, profit records, targets and exports.',
   member: 'Works with clients, deals, projects, tasks and the calendar. Sees goal progress if the workspace allows it.',
 };

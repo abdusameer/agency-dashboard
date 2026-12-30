@@ -6,9 +6,10 @@ import { PasswordField } from './PasswordField.tsx';
 import { Button, Field, Notice, describedBy } from '../../components/ui.tsx';
 import { authClient, authError, unreachable } from '../../lib/auth.ts';
 import { detectTimeZone } from '../../lib/format.ts';
+import type { Brand } from '../../lib/workspace.ts';
 import { emailSchema, nameSchema, passwordProblem } from '../../../shared/schemas.ts';
 
-export function JoinStaffForm({ email, token }: { email: string; token: string }) {
+export function JoinStaffForm({ email, token, brand }: { email: string; token: string; brand: Brand }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [name, setName] = useState('');
@@ -41,8 +42,9 @@ export function JoinStaffForm({ email, token }: { email: string; token: string }
 
   return (
     <AuthLayout
-      title="Join Lumera Creative"
-      subtitle={`Set a password for ${email} to open your staff workspace.`}
+      brand={brand}
+      title={`Join ${brand.name}`}
+      subtitle={`Set a password for ${email} to open ${brand.kind === 'app' ? 'the workspace' : 'your staff workspace'}.`}
       footer={
         <p>
           Already have an account? <Link to={`/signin?email=${encodeURIComponent(email)}&next=${encodeURIComponent('/invite/' + token)}`}>Sign in</Link>
@@ -56,7 +58,7 @@ export function JoinStaffForm({ email, token }: { email: string; token: string }
         <PasswordField id="password" value={password} onChange={setPassword} autoComplete="new-password" showRules email={email} error={errors.password} />
         {formError && <Notice tone="danger">{formError}</Notice>}
         <Button type="submit" variant="primary" size="lg" loading={busy}>
-          Join Lumera Creative
+          Join {brand.name}
         </Button>
       </form>
     </AuthLayout>

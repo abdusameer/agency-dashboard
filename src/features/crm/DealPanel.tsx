@@ -12,16 +12,17 @@ import { Icon } from '../../lib/icons.tsx';
 import { api, errorMessage } from '../../lib/api.ts';
 import { invalidateCrm, useClientDetail, useDeal } from '../../lib/queries.ts';
 import { useUI } from '../shell/ui.tsx';
-import { can, tzOf, useMeData } from '../shell/me.tsx';
+import { can, tzOf, useMeData, useWords } from '../shell/me.tsx';
 import { LogForm, LogList } from './InteractionLog.tsx';
 import { dealValue, followUpInfo, StagePill } from './crmUi.tsx';
-import { DEAL_STAGES, isClosedStage, serviceLabel, sourceLabel, stageLabel } from '../../../shared/crm.ts';
+import { dealStages, isClosedStage, serviceLabel, sourceLabel, stageLabel } from '../../../shared/crm.ts';
 import { formatInstant, formatISO, todayIn } from '../../../shared/dates.ts';
 import type { Deal, DealStage, Interaction } from '../../../shared/types.ts';
 
 export function DealPanel() {
   const ui = useUI();
   const q = useDeal(ui.dealId);
+  const w = useWords();
   const d = q.data;
   return (
     <Dialog
@@ -29,12 +30,12 @@ export function DealPanel() {
       onClose={ui.closeDeal}
       variant="panel"
       size="lg"
-      eyebrow={d ? <Link to={`/app/clients/${d.clientId}`}>{d.clientName}</Link> : 'Deal'}
-      title={d?.title ?? (q.isError ? 'Deal not found' : 'Loading…')}
+      eyebrow={d ? <Link to={`/app/clients/${d.clientId}`}>{d.clientName}</Link> : w.Deal}
+      title={d?.title ?? (q.isError ? `${w.Deal} not found` : 'Loading…')}
     >
       {q.isPending && ui.dealId && <Skeleton h={160} />}
       {q.isError && (
-        <EmptyState icon="dollar" title="This deal isn’t available">
+        <EmptyState icon="pipeline" title={`This ${w.deal} isn’t available`}>
           {errorMessage(q.error)}
         </EmptyState>
       )}
@@ -44,6 +45,8 @@ export function DealPanel() {
 }
 
 function DealBody({ deal: d }: { deal: Deal & { interactions: Interaction[] } }) {
+  const w = useWords();
+  const stages = dealStages(w.kind);
   const me = useMeData();
   const ui = useUI();
   const qc = useQueryClient();
@@ -64,7 +67,7 @@ function DealBody({ deal: d }: { deal: Deal & { interactions: Interaction[] } })
     try {
       await api.patch(`/deals/${d.id}`, { version: d.version, changes: { stage } });
       invalidateCrm(qc);
-      toast({ tone: stage === 'won' ? 'success' : 'info', message: stage === 'won' ? `Won ${d.title}` : `Moved to ${stageLabel(stage)}` });
+      toast({ tone: stage === 'won' ? 'success' : 'info', message: stage === 'won' && !w.app ? `Won ${d.title}` : `Moved to ${stageLabel(stage, w.kind)}` });
     } catch (err) {
       toast({ tone: 'error', message: errorMessage(err) });
       invalidateCrm(qc);
@@ -94,24 +97,24 @@ function DealBody({ deal: d }: { deal: Deal & { interactions: Interaction[] } })
       )}
       <div className="deal-panel-top">
         <StagePill stage={d.stage} />
-        <span className="deal-value mono-num">{dealValue(d)}</span>
+        {!(w.app && d.valueCents === null) && <span className="deal-value mono-num">{dealValue(d)}</span>}
         <div className="row-gap deal-panel-actions">
           <Button size="sm" variant="secondary" icon="edit" onClick={() => ui.openDealEditor(d)}>
             Edit
           </Button>
           <Menu
-            label="Deal actions"
+            label={`${w.Deal} actions`}
             items={[
-              ...(d.stage === 'won' ? [{ label: 'Start a project', icon: 'projects' as const, onSelect: () => ui.openProjectEditor(null, { name: d.title, clientId: d.clientId }) }] : []),
-              { label: 'Open client', icon: 'clients' as const, onSelect: () => navigate(`/app/clients/${d.clientId}`) },
-              ...(can(me, 'deals.delete') ? [{ label: 'Delete deal', icon: 'trash' as const, danger: true, onSelect: () => setConfirmDelete(true) }] : []),
+              ...(d.stage === 'won' && !w.app ? [{ label: 'Start a project', icon: 'projects' as const, onSelect: () => ui.openProjectEditor(null, { name: d.title, clientId: d.clientId }) }] : []),
+              { label: `Open ${w.client}`, icon: 'clients' as const, onSelect: () => navigate(`/app/clients/${d.clientId}`) },
+              ...(can(me, 'deals.delete') ? [{ label: `Delete ${w.deal}`, icon: 'trash' as const, danger: true, onSelect: () => setConfirmDelete(true) }] : []),
             ]}
           />
         </div>
       </div>
 
       <ol className="deal-steps" aria-label="Stage">
-        {DEAL_STAGES.map((s) => (
+        {stages.map((s) => (
           <li key={s.value}>
             <button type="button" className={`deal-step st-${s.value} ${d.stage === s.value ? 'is-now' : ''}`} aria-current={d.stage === s.value ? 'step' : undefined} title={s.summary} onClick={() => void setStage(s.value)}>
               {s.label}
@@ -119,9 +122,9 @@ function DealBody({ deal: d }: { deal: Deal & { interactions: Interaction[] } })
           </li>
         ))}
       </ol>
-      <p className="muted-sm">{DEAL_STAGES.find((s) => s.value === d.stage)?.summary}</p>
+      <p className="muted-sm">{stages.find((s) => s.value === d.stage)?.summary}</p>
 
-      {d.stage === 'won' && (
+      {d.stage === 'won' && !w.app && (
         <div className="deal-won">
           <Icon name="checkFilled" size={18} />
           <span>
@@ -141,7 +144,7 @@ function DealBody({ deal: d }: { deal: Deal & { interactions: Interaction[] } })
       )}
 
       <dl className="details deal-details">
-        <dt>Service</dt>
+        <dt>{w.app ? 'They’re a' : 'Service'}</dt>
         <dd>{serviceLabel(d.service)}</dd>
         <dt>Owner</dt>
         <dd>
@@ -169,7 +172,7 @@ function DealBody({ deal: d }: { deal: Deal & { interactions: Interaction[] } })
         )}
         {d.stage === 'lost' && (
           <>
-            <dt>Why lost</dt>
+            <dt>{w.app ? 'Why not now' : 'Why lost'}</dt>
             <dd>{d.lostReason ?? <span className="muted-sm">Not recorded</span>}</dd>
           </>
         )}
@@ -183,8 +186,8 @@ function DealBody({ deal: d }: { deal: Deal & { interactions: Interaction[] } })
         <LogList items={d.interactions} showDeal={false} emptyText="Log each call, email or text with this lead so the follow-up never slips." />
       </section>
 
-      <ConfirmDialog open={confirmDelete} title={`Delete ${d.title}?`} confirmLabel="Delete deal" busy={busy} onClose={() => setConfirmDelete(false)} onConfirm={() => void remove()}>
-        The deal is removed for everyone. Its log entries stay on the client. To keep the record, mark it lost instead.
+      <ConfirmDialog open={confirmDelete} title={`Delete ${d.title}?`} confirmLabel={`Delete ${w.deal}`} busy={busy} onClose={() => setConfirmDelete(false)} onConfirm={() => void remove()}>
+        {w.app ? 'It’s removed for everyone. Log entries stay with the person. To keep the record, move it to “Not now” instead.' : 'The deal is removed for everyone. Its log entries stay on the client. To keep the record, mark it lost instead.'}
       </ConfirmDialog>
     </div>
   );

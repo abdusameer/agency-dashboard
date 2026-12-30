@@ -12,7 +12,7 @@ try {
   const token = randomBytes(32).toString('base64url');
   await db.transaction(async (tx) => {
     await tx.execute(sql`LOCK TABLE organizations, invitations IN SHARE ROW EXCLUSIVE MODE`);
-    const [existing] = await tx.select().from(schema.organizations).where(eq(schema.organizations.isDemo, false)).limit(1);
+    const [existing] = await tx.select().from(schema.organizations).where(and(eq(schema.organizations.isDemo, false), eq(schema.organizations.kind, 'agency'))).limit(1);
     const org = existing ?? (await tx.insert(schema.organizations).values({ name: COMPANY_NAME, slug: 'lumera-creative' }).returning())[0];
     const [member] = await tx.select({ id: schema.memberships.id }).from(schema.memberships).where(eq(schema.memberships.orgId, org.id)).limit(1);
     if (member) throw new Error('The workspace already has staff. Invite teammates from Settings → Members.');

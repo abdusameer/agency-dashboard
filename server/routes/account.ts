@@ -7,15 +7,16 @@ import { db, schema } from '../db/client.ts';
 import { ApiError, readJson } from '../http.ts';
 import { IS_EDGE, lumeConfig } from '../env.ts';
 import { runRemindersIfDue } from '../services/reminders.ts';
-import { loadProfile, requireUser, resolveMembership, sessionIsLocked, type AppEnv } from '../auth/context.ts';
+import { loadProfile, requestedOrg, requireUser, resolveMembership, sessionIsLocked, type AppEnv } from '../auth/context.ts';
 import { auth } from '../auth/auth.ts';
 import { hashPin, verifyPin, MAX_PIN_ATTEMPTS } from '../auth/pin.ts';
 import { verifyPassword } from 'better-auth/crypto';
-import { acceptById, acceptByToken, pendingInvitationsFor } from '../services/workspace.ts';
+import { acceptById, acceptByToken, canCreateWorkspace, createWorkspace, pendingInvitationsFor } from '../services/workspace.ts';
 import { avatarUrl } from '../services/members.ts';
 import { enforce } from '../ratelimit.ts';
 import { log } from '../log.ts';
-import { onboardingSchema, preferencesSchema, profileSchema, securitySchema, setPinSchema, unlockSchema } from '../../shared/schemas.ts';
+import { newWorkspaceSchema, onboardingSchema, preferencesSchema, profileSchema, securitySchema, setPinSchema, unlockSchema } from '../../shared/schemas.ts';
+import type { WorkspaceKind } from '../../shared/crm.ts';
 import { permissionsFor } from '../../shared/permissions.ts';
 import type { Me, NotificationPreferences } from '../../shared/types.ts';
 
@@ -40,22 +41,26 @@ account.get('/me', async (c) => {
   const user = c.get('user');
   const profile = await loadProfile(user.id);
   const [m, prefs, invites, locked, [avatar]] = await Promise.all([
-    resolveMembership(user.id, profile.activeOrgId),
+    resolveMembership(user.id, requestedOrg(c) ?? profile.activeOrgId),
     preferences(user.id),
     pendingInvitationsFor(user.email, user.emailVerified),
     sessionIsLocked(c.get('session').id, profile),
     db.select({ at: schema.avatars.updatedAt }).from(schema.avatars).where(eq(schema.avatars.userId, user.id)),
   ]);
-  if (m && profile.activeOrgId !== m.org.id) await db.update(schema.profiles).set({ activeOrgId: m.org.id }).where(eq(schema.profiles.userId, user.id));
+  // A tab pinned to one workspace doesn't change which one opens next time.
+  if (m && !requestedOrg(c) && profile.activeOrgId !== m.org.id) await db.update(schema.profiles).set({ activeOrgId: m.org.id }).where(eq(schema.profiles.userId, user.id));
   const me: Me = {
     user: { id: user.id, name: user.name, email: user.email, emailVerified: user.emailVerified, avatarUrl: avatarUrl(user.id, avatar?.at ?? null, user.image) },
     profile: { jobTitle: profile.jobTitle, timezone: profile.timezone, onboarded: profile.onboardedAt !== null, hasPin: profile.pinHash !== null, autoLockMinutes: profile.autoLockMinutes },
     preferences: prefs,
-    workspaces: m?.all.map((r) => ({ id: r.org.id, name: r.org.name, role: r.role as Me['workspaces'][number]['role'], isDemo: r.org.isDemo })) ?? [],
+    workspaces: m?.all.map((r) => ({ id: r.org.id, name: r.org.name, kind: r.org.kind as WorkspaceKind, role: r.role as Me['workspaces'][number]['role'], isDemo: r.org.isDemo })) ?? [],
     workspace: m
       ? {
           id: m.org.id,
           name: m.org.name,
+          kind: m.org.kind as WorkspaceKind,
+          about: m.org.about,
+          githubRepo: m.org.githubRepo,
           slug: m.org.slug,
           timezone: m.org.timezone,
           weekStartsOn: m.org.weekStartsOn as 0 | 1,
@@ -66,6 +71,7 @@ account.get('/me', async (c) => {
           permissions: permissionsFor({ role: m.role, membersSeeProfit: m.org.membersSeeProfit }),
         }
       : null,
+    canCreateWorkspace: canCreateWorkspace(m?.all ?? []),
     pendingInvitations: invites,
     locked,
     lume: { mode: lumeConfig.mode, model: lumeConfig.mode === 'live' ? lumeConfig.model : null, sonnetModel: lumeConfig.mode === 'live' ? lumeConfig.sonnetModel : null },
@@ -192,6 +198,18 @@ account.post('/me/active-workspace', async (c) => {
   if (!m || m.org.id !== orgId) throw new ApiError(403, 'forbidden', 'You’re not a member of that workspace.');
   await db.update(schema.profiles).set({ activeOrgId: orgId }).where(eq(schema.profiles.userId, user.id));
   return c.json({ ok: true });
+});
+
+/** A separate CRM for an app being built, with its own members and records. */
+account.post('/me/workspaces', async (c) => {
+  const user = c.get('user');
+  if (await sessionIsLocked(c.get('session').id, await loadProfile(user.id))) throw new ApiError(423, 'locked', 'Your workspace is locked. Enter your PIN to continue.');
+  const m = await resolveMembership(user.id, null);
+  if (!canCreateWorkspace(m?.all ?? [])) throw new ApiError(403, 'forbidden', 'Your account can’t add another workspace.');
+  enforce(`new-workspace:${user.id}`, 5, 3_600_000);
+  const input = await readJson(c, newWorkspaceSchema);
+  const org = await createWorkspace(user.id, { name: input.name, about: input.about ?? null, kind: 'app', timezone: m!.org.timezone });
+  return c.json({ orgId: org.id }, 201);
 });
 
 account.post('/invites/:token/accept', async (c) => {

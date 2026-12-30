@@ -7,7 +7,7 @@ import { Icon, type IconName } from '../../lib/icons.tsx';
 import { useUI } from '../shell/ui.tsx';
 import type { RecordRef } from '../../../shared/types.ts';
 
-const ICON: Record<RecordRef['type'], IconName> = { task: 'tasks', event: 'calendar', project: 'projects', client: 'clients', profit: 'profit', note: 'note', deal: 'dollar' };
+const ICON: Record<RecordRef['type'], IconName> = { task: 'tasks', event: 'calendar', project: 'projects', client: 'clients', profit: 'profit', note: 'note', deal: 'dollar', feature: 'roadmap', feedback: 'feedback' };
 
 export function RecordChip({ r }: { r: RecordRef }) {
   const ui = useUI();
@@ -32,7 +32,7 @@ export function RecordChip({ r }: { r: RecordRef }) {
 function inline(text: string, refs: Map<string, RecordRef>, key: string): ReactNode[] {
   // Hide a token that is still streaming in ("[[task:ab").
   const safe = text.replace(/\[\[[^\]]*$/, '');
-  const parts = safe.split(/(\[\[(?:task|event|project|client|profit|note|deal):[A-Za-z0-9-]+\]\]|\*\*[^*]+\*\*)/g);
+  const parts = safe.split(/(\[\[(?:task|event|project|client|profit|note|deal|feature|feedback):[A-Za-z0-9-]+\]\]|\*\*[^*]+\*\*)/g);
   return parts.map((p, i) => {
     const k = `${key}-${i}`;
     const tok = /^\[\[(\w+):([\w-]+)\]\]$/.exec(p);

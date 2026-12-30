@@ -64,6 +64,20 @@
       "when": 1797299469714,
       "tag": "0008_client_hold",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798664268422,
+      "tag": "0009_app_workspace",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798666841268,
+      "tag": "0010_github_progress",
+      "breakpoints": true
     }
   ]
 }

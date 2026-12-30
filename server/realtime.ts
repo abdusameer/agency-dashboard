@@ -11,7 +11,7 @@ import { realtimeBroadcast } from './env.ts';
 import { log } from './log.ts';
 import { waitUntil } from './runtime.ts';
 
-export type Topic = 'tasks' | 'events' | 'projects' | 'clients' | 'profit' | 'members' | 'workspace' | 'activity' | 'notifications' | 'briefing' | 'notes' | 'deals';
+export type Topic = 'tasks' | 'events' | 'projects' | 'clients' | 'profit' | 'members' | 'workspace' | 'activity' | 'notifications' | 'briefing' | 'notes' | 'deals' | 'roadmap';
 
 export interface ChangeMessage {
   topics: Topic[];

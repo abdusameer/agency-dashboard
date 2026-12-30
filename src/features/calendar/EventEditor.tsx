@@ -9,7 +9,7 @@ import { api, ApiRequestError, errorMessage } from '../../lib/api.ts';
 import { invalidateEvents, useMembers, useProjects } from '../../lib/queries.ts';
 import { newKey, timeZoneOptions } from '../../lib/format.ts';
 import { useUI } from '../shell/ui.tsx';
-import { tzOf, useMeData } from '../shell/me.tsx';
+import { tzOf, useMeData, useWords } from '../shell/me.tsx';
 import { REMINDERS, formFromOccurrence, presetOf, seriesDate, type RepeatPreset } from './calUtils.ts';
 import { describeRecurrence } from '../../../shared/recurrence.ts';
 import { formatInstant, todayIn, weekday, zonedToUtc } from '../../../shared/dates.ts';
@@ -44,7 +44,8 @@ function EventForm({ occurrence, scope, series, onReload }: { occurrence: EventO
   const qc = useQueryClient();
   const toast = useToast();
   const members = useMembers().data ?? [];
-  const projects = (useProjects().data ?? []).filter((p) => p.status !== 'archived');
+  const w = useWords();
+  const projects = (useProjects(undefined, !w.app).data ?? []).filter((p) => p.status !== 'archived');
   const viewerTz = tzOf(me);
   const d = ui.eventEditor?.defaults ?? {};
   const initial = occurrence ? formFromOccurrence(occurrence) : null;
@@ -159,7 +160,7 @@ function EventForm({ occurrence, scope, series, onReload }: { occurrence: EventO
     <form className="form-grid" onSubmit={submit} noValidate>
       {onlyOne && (
         <Notice tone="info" icon="repeat">
-          Changes apply to this occurrence only. Repeat, people, project and reminder settings belong to the whole series.
+          Changes apply to this occurrence only. Repeat, people{w.app ? '' : ', project'} and reminder settings belong to the whole series.
         </Notice>
       )}
       {scope === 'series' && occurrence?.recurring && (
@@ -308,7 +309,8 @@ function EventForm({ occurrence, scope, series, onReload }: { occurrence: EventO
             <MemberPicker id="ev-people" label="Attendees" members={members} value={attendeeIds} onChange={setAttendeeIds} placeholder="Just you" />
           </Field>
           <div className="form-row">
-            <Field label="Project" htmlFor="ev-project" optional>
+            {!w.app && (
+<Field label="Project" htmlFor="ev-project" optional>
               <select id="ev-project" className="select" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
                 <option value="">No project</option>
                 {projects.map((p) => (
@@ -318,6 +320,7 @@ function EventForm({ occurrence, scope, series, onReload }: { occurrence: EventO
                 ))}
               </select>
             </Field>
+)}
             <Field label="Visible to" htmlFor="ev-vis">
               <select id="ev-vis" className="select" value={visibility} onChange={(e) => setVisibility(e.target.value as 'team' | 'private')}>
                 <option value="team">Whole team</option>

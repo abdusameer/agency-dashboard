@@ -2,6 +2,7 @@ import { createBrowserRouter, RouterProvider, Navigate } from 'react-router';
 import { lazy, Suspense } from 'react';
 import { ToastProvider } from './components/Toast.tsx';
 import { Gate } from './features/auth/Gate.tsx';
+import { OnlyIn } from './features/shell/me.tsx';
 import { ShellLoading } from './features/shell/ShellLoading.tsx';
 import { NotFoundPage } from './features/shell/NotFoundPage.tsx';
 import { SignInPage } from './features/auth/SignInPage.tsx';
@@ -25,6 +26,9 @@ const ClientsPage = page(() => import('./features/clients/ClientsPage.tsx'), 'Cl
 const ClientPage = page(() => import('./features/clients/ClientPage.tsx'), 'ClientPage');
 const PipelinePage = page(() => import('./features/crm/PipelinePage.tsx'), 'PipelinePage');
 const NotesPage = page(() => import('./features/notes/NotesPage.tsx'), 'NotesPage');
+const RoadmapPage = page(() => import('./features/roadmap/RoadmapPage.tsx'), 'RoadmapPage');
+const ProgressPage = page(() => import('./features/roadmap/ProgressPage.tsx'), 'ProgressPage');
+const FeedbackPage = page(() => import('./features/roadmap/FeedbackPage.tsx'), 'FeedbackPage');
 const ProfitPage = page(() => import('./features/profit/ProfitPage.tsx'), 'ProfitPage');
 const SettingsPage = page(() => import('./features/settings/SettingsPage.tsx'), 'SettingsPage');
 
@@ -45,7 +49,7 @@ const router = createBrowserRouter([
       <Gate need="workspace">
         {(me) => (
           <Suspense fallback={<ShellLoading />}>
-            <AppShell me={me} />
+            <AppShell key={me.workspace!.id} me={me} />
           </Suspense>
         )}
       </Gate>
@@ -55,12 +59,15 @@ const router = createBrowserRouter([
       { path: 'calendar', element: <CalendarPage /> },
       { path: 'tasks', element: <TasksPage /> },
       { path: 'notes', element: <NotesPage /> },
-      { path: 'projects', element: <ProjectsPage /> },
-      { path: 'projects/:id', element: <ProjectPage /> },
+      { path: 'projects', element: <OnlyIn kind="agency"><ProjectsPage /></OnlyIn> },
+      { path: 'projects/:id', element: <OnlyIn kind="agency"><ProjectPage /></OnlyIn> },
       { path: 'pipeline', element: <PipelinePage /> },
       { path: 'clients', element: <ClientsPage /> },
       { path: 'clients/:id', element: <ClientPage /> },
-      { path: 'profit', element: <ProfitPage /> },
+      { path: 'profit', element: <OnlyIn kind="agency"><ProfitPage /></OnlyIn> },
+      { path: 'roadmap', element: <OnlyIn kind="app"><RoadmapPage /></OnlyIn> },
+      { path: 'progress', element: <OnlyIn kind="app"><ProgressPage /></OnlyIn> },
+      { path: 'feedback', element: <OnlyIn kind="app"><FeedbackPage /></OnlyIn> },
       { path: 'settings', element: <SettingsPage /> },
       { path: 'settings/:tab', element: <SettingsPage /> },
       { path: '*', element: <NotFoundPage /> },

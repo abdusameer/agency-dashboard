@@ -9,9 +9,10 @@ import { ConfirmDialog } from '../../components/extras.tsx';
 import { useToast } from '../../components/Toast.tsx';
 import { Icon } from '../../lib/icons.tsx';
 import { api, ApiRequestError, errorMessage } from '../../lib/api.ts';
-import { invalidateCrm, useClientDetail, useProjects } from '../../lib/queries.ts';
+import { invalidateCrm, useClientDetail, useFeedback, useProjects } from '../../lib/queries.ts';
 import { useUI } from '../shell/ui.tsx';
-import { tzOf, useMeData } from '../shell/me.tsx';
+import { tzOf, useMeData, useWords } from '../shell/me.tsx';
+import { FeedbackCard } from '../roadmap/roadmapUi.tsx';
 import { ClientForm, STATUS_LABEL } from './ClientsPage.tsx';
 import { HoldBadge, HoldBanner, HoldDialog } from './hold.tsx';
 import { LogForm, LogList } from '../crm/InteractionLog.tsx';
@@ -19,6 +20,7 @@ import { dealValue, followUpInfo, StagePill } from '../crm/crmUi.tsx';
 import { isClosedStage, serviceLabel } from '../../../shared/crm.ts';
 import { todayIn } from '../../../shared/dates.ts';
 import type { Contact } from '../../../shared/types.ts';
+import { setPageTitle } from '../../lib/workspace.ts';
 
 export function ClientPage() {
   const { id = '' } = useParams();
@@ -26,13 +28,15 @@ export function ClientPage() {
   const ui = useUI();
   const today = todayIn(tzOf(me));
   const q = useClientDetail(id);
-  const projects = (useProjects().data ?? []).filter((p) => p.clientId === id);
+  const w = useWords();
+  const projects = (useProjects(undefined, !w.app).data ?? []).filter((p) => p.clientId === id);
+  const said = (useFeedback(w.app).data ?? []).filter((b) => b.clientId === id);
   const [editing, setEditing] = useState(false);
   const [contact, setContact] = useState<Contact | null | 'new'>(null);
   const [holding, setHolding] = useState(false);
 
   useEffect(() => {
-    if (q.data) document.title = `${q.data.name} · Lumera Creative`;
+    if (q.data) setPageTitle(q.data.name);
   }, [q.data]);
 
   if (q.isPending)
@@ -45,7 +49,7 @@ export function ClientPage() {
   if (q.isError)
     return (
       <div className="page">
-        <EmptyState icon="clients" title="Client not found" action={<Link to="/app/clients" className="btn btn-secondary btn-md">All clients</Link>}>
+        <EmptyState icon="clients" title={`${w.Client} not found`} action={<Link to="/app/clients" className="btn btn-secondary btn-md">All {w.clients}</Link>}>
           {errorMessage(q.error)}
         </EmptyState>
       </div>
@@ -58,7 +62,7 @@ export function ClientPage() {
   return (
     <div className="page">
       <nav className="crumbs" aria-label="Breadcrumb">
-        <Link to="/app/clients">Clients</Link>
+        <Link to="/app/clients">{w.Clients}</Link>
         <Icon name="right" size={14} />
         <span aria-current="page">{c.name}</span>
       </nav>
@@ -75,7 +79,7 @@ export function ClientPage() {
           )}
         </div>
         <div className="page-actions">
-          {!c.hold && !c.archived && (
+          {!w.app && !c.hold && !c.archived && (
             <Button variant="ghost" icon="pause" onClick={() => setHolding(true)}>
               Put on hold
             </Button>
@@ -84,7 +88,7 @@ export function ClientPage() {
             Edit
           </Button>
           <Button variant="primary" icon="plus" onClick={() => ui.openDealEditor(null, { clientId: c.id })}>
-            New deal
+            New {w.deal}
           </Button>
         </div>
       </header>
@@ -96,14 +100,14 @@ export function ClientPage() {
           <section className="card" aria-labelledby="cl-deals">
             <div className="card-header">
               <h2 className="card-title" id="cl-deals">
-                <Icon name="dollar" size={18} /> Deals
+                <Icon name={w.app ? 'pipeline' : 'dollar'} size={18} /> {w.Deals}
                 <span className="muted-sm">{openDeals.length} open</span>
               </h2>
             </div>
             <div className="card-body list-flush">
               {c.deals.length === 0 ? (
-                <EmptyState icon="dollar" title="No deals yet" action={<Button size="sm" variant="secondary" icon="plus" onClick={() => ui.openDealEditor(null, { clientId: c.id })}>Add a deal</Button>}>
-                  Track what you’ve offered {c.name} and where it stands.
+                <EmptyState icon={w.app ? 'pipeline' : 'dollar'} title={`No ${w.deals} yet`} action={<Button size="sm" variant="secondary" icon="plus" onClick={() => ui.openDealEditor(null, { clientId: c.id })}>Add a {w.deal}</Button>}>
+                  {w.app ? `Track where ${c.name} is, from interested to paying.` : `Track what you’ve offered ${c.name} and where it stands.`}
                 </EmptyState>
               ) : (
                 <ul className="deal-rows">
@@ -124,7 +128,7 @@ export function ClientPage() {
                               )}
                             </span>
                           </span>
-                          <span className="mono-num">{dealValue(d, '—')}</span>
+                          <span className="mono-num">{dealValue(d, w.app ? '' : '—')}</span>
                           <StagePill stage={d.stage} />
                         </button>
                       </li>
@@ -134,6 +138,33 @@ export function ClientPage() {
               )}
             </div>
           </section>
+
+          {w.app && (
+            <section className="card" aria-labelledby="cl-said">
+              <div className="card-header">
+                <h2 className="card-title" id="cl-said">
+                  <Icon name="feedback" size={18} /> What they said
+                  <span className="muted-sm">{said.length}</span>
+                </h2>
+                <Button size="sm" variant="ghost" icon="plus" onClick={() => ui.openFeedback(null, { clientId: c.id })}>
+                  Feedback
+                </Button>
+              </div>
+              <div className="card-body">
+                {said.length === 0 ? (
+                  <p className="muted-sm">No feedback from {c.name} yet.</p>
+                ) : (
+                  <ul className="note-grid is-compact">
+                    {said.map((b) => (
+                      <li key={b.id}>
+                        <FeedbackCard item={b} showPerson={false} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </section>
+          )}
 
           <section className="card" aria-labelledby="cl-log">
             <div className="card-header">
@@ -190,7 +221,7 @@ export function ClientPage() {
             </div>
           </section>
 
-          <section className="card" aria-labelledby="cl-projects">
+          {!w.app && <section className="card" aria-labelledby="cl-projects">
             <div className="card-header">
               <h2 className="card-title" id="cl-projects">
                 <Icon name="projects" size={18} /> Projects
@@ -219,7 +250,7 @@ export function ClientPage() {
                 </ul>
               )}
             </div>
-          </section>
+          </section>}
 
           {c.notes && (
             <section className="card" aria-labelledby="cl-notes">
@@ -234,8 +265,8 @@ export function ClientPage() {
         </aside>
       </div>
 
-      <HoldDialog client={c} open={holding} onClose={() => setHolding(false)} />
-      <Dialog open={editing} onClose={() => setEditing(false)} title="Edit client" size="md">
+      {!w.app && <HoldDialog client={c} open={holding} onClose={() => setHolding(false)} />}
+      <Dialog open={editing} onClose={() => setEditing(false)} title={`Edit ${w.client}`} size="md">
         {editing && <ClientForm client={c} onDone={() => setEditing(false)} />}
       </Dialog>
       <Dialog open={contact !== null} onClose={() => setContact(null)} title={contact === 'new' ? 'New contact' : 'Contact'} size="sm">

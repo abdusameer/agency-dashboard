@@ -14,6 +14,7 @@ import { GoalCard } from './GoalCard.tsx';
 import { formatISO, formatMonth, monthKey, todayIn } from '../../../shared/dates.ts';
 import { centsToInput, formatCents, parseMoneyToCents } from '../../../shared/money.ts';
 import type { ProfitEntry } from '../../../shared/types.ts';
+import { setPageTitle } from '../../lib/workspace.ts';
 
 export function ProfitPage() {
   const me = useMeData();
@@ -29,7 +30,7 @@ export function ProfitPage() {
   const [targetOpen, setTargetOpen] = useState(false);
 
   useEffect(() => {
-    document.title = 'Profit · Lumera Creative';
+    setPageTitle('Profit');
   }, []);
   if (!can(me, 'finance.viewSummary')) return <Navigate to="/app" replace />;
 

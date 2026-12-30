@@ -49,8 +49,11 @@ export async function notify(n: NotifyInput) {
     if (n.kind === 'task_assigned' && n.email) {
       const emailTo = delivered.filter((id) => byUser.get(id)?.emailAssignments);
       if (emailTo.length) {
-        const users = await db.select({ email: schema.user.email }).from(schema.user).where(inArray(schema.user.id, emailTo));
-        for (const u of users) void sendMail(templates.assigned(u.email, n.email.actorName, n.email.taskTitle, `${APP_URL}${n.link ?? '/app'}`)).catch(() => log.warn('mail.assignment_failed'));
+        const [users, [org]] = await Promise.all([
+          db.select({ email: schema.user.email }).from(schema.user).where(inArray(schema.user.id, emailTo)),
+          db.select({ name: schema.organizations.name }).from(schema.organizations).where(eq(schema.organizations.id, n.orgId)),
+        ]);
+        for (const u of users) void sendMail(templates.assigned(u.email, n.email.actorName, n.email.taskTitle, org.name, `${APP_URL}${n.link ?? '/app'}`)).catch(() => log.warn('mail.assignment_failed'));
       }
     }
   } catch (err) {

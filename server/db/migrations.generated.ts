@@ -255,5 +255,55 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "bps": true,
     "folderMillis": 1797299469714,
     "hash": "e996d41aa805d1a2063500a249498cf7e8cf08f72a1eb695f04004fdabaeb0a4"
+  },
+  {
+    "tag": "0009_app_workspace",
+    "sql": [
+      "CREATE TABLE \"features\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"org_id\" uuid NOT NULL,\n\t\"title\" text NOT NULL,\n\t\"details\" text DEFAULT '' NOT NULL,\n\t\"kind\" text DEFAULT 'feature' NOT NULL,\n\t\"stage\" text DEFAULT 'idea' NOT NULL,\n\t\"priority\" text DEFAULT 'medium' NOT NULL,\n\t\"owner_id\" text,\n\t\"target_date\" date,\n\t\"shipped_at\" timestamp with time zone,\n\t\"idempotency_key\" text,\n\t\"version\" integer DEFAULT 1 NOT NULL,\n\t\"created_by\" text,\n\t\"updated_by\" text,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\tCONSTRAINT \"feature_title_chk\" CHECK (char_length(\"features\".\"title\") between 1 and 160),\n\tCONSTRAINT \"feature_details_chk\" CHECK (char_length(\"features\".\"details\") <= 10000),\n\tCONSTRAINT \"feature_kind_chk\" CHECK (\"features\".\"kind\" in ('feature', 'improvement', 'bug')),\n\tCONSTRAINT \"feature_stage_chk\" CHECK (\"features\".\"stage\" in ('idea', 'planned', 'building', 'testing', 'shipped')),\n\tCONSTRAINT \"feature_priority_chk\" CHECK (\"features\".\"priority\" in ('low', 'medium', 'high')),\n\tCONSTRAINT \"feature_shipped_chk\" CHECK ((\"features\".\"stage\" = 'shipped') = (\"features\".\"shipped_at\" is not null))\n);\n",
+      "\nCREATE TABLE \"feedback\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"org_id\" uuid NOT NULL,\n\t\"body\" text NOT NULL,\n\t\"kind\" text DEFAULT 'idea' NOT NULL,\n\t\"status\" text DEFAULT 'new' NOT NULL,\n\t\"client_id\" uuid,\n\t\"feature_id\" uuid,\n\t\"idempotency_key\" text,\n\t\"version\" integer DEFAULT 1 NOT NULL,\n\t\"created_by\" text,\n\t\"updated_by\" text,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\tCONSTRAINT \"feedback_body_chk\" CHECK (char_length(\"feedback\".\"body\") between 1 and 4000),\n\tCONSTRAINT \"feedback_kind_chk\" CHECK (\"feedback\".\"kind\" in ('idea', 'problem', 'praise', 'question')),\n\tCONSTRAINT \"feedback_status_chk\" CHECK (\"feedback\".\"status\" in ('new', 'noted', 'done'))\n);\n",
+      "\nALTER TABLE \"deals\" DROP CONSTRAINT \"deal_service_chk\";",
+      "\nALTER TABLE \"deals\" DROP CONSTRAINT \"deal_source_chk\";",
+      "\nALTER TABLE \"organizations\" ADD COLUMN \"kind\" text DEFAULT 'agency' NOT NULL;",
+      "\nALTER TABLE \"organizations\" ADD COLUMN \"about\" text;",
+      "\nALTER TABLE \"features\" ADD CONSTRAINT \"features_org_id_organizations_id_fk\" FOREIGN KEY (\"org_id\") REFERENCES \"public\".\"organizations\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "\nALTER TABLE \"features\" ADD CONSTRAINT \"features_owner_id_user_id_fk\" FOREIGN KEY (\"owner_id\") REFERENCES \"public\".\"user\"(\"id\") ON DELETE set null ON UPDATE no action;",
+      "\nALTER TABLE \"features\" ADD CONSTRAINT \"features_created_by_user_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"user\"(\"id\") ON DELETE set null ON UPDATE no action;",
+      "\nALTER TABLE \"features\" ADD CONSTRAINT \"features_updated_by_user_id_fk\" FOREIGN KEY (\"updated_by\") REFERENCES \"public\".\"user\"(\"id\") ON DELETE set null ON UPDATE no action;",
+      "\nALTER TABLE \"feedback\" ADD CONSTRAINT \"feedback_org_id_organizations_id_fk\" FOREIGN KEY (\"org_id\") REFERENCES \"public\".\"organizations\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "\nALTER TABLE \"feedback\" ADD CONSTRAINT \"feedback_client_id_clients_id_fk\" FOREIGN KEY (\"client_id\") REFERENCES \"public\".\"clients\"(\"id\") ON DELETE set null ON UPDATE no action;",
+      "\nALTER TABLE \"feedback\" ADD CONSTRAINT \"feedback_feature_id_features_id_fk\" FOREIGN KEY (\"feature_id\") REFERENCES \"public\".\"features\"(\"id\") ON DELETE set null ON UPDATE no action;",
+      "\nALTER TABLE \"feedback\" ADD CONSTRAINT \"feedback_created_by_user_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"user\"(\"id\") ON DELETE set null ON UPDATE no action;",
+      "\nALTER TABLE \"feedback\" ADD CONSTRAINT \"feedback_updated_by_user_id_fk\" FOREIGN KEY (\"updated_by\") REFERENCES \"public\".\"user\"(\"id\") ON DELETE set null ON UPDATE no action;",
+      "\nCREATE UNIQUE INDEX \"feature_idempotency_uq\" ON \"features\" USING btree (\"org_id\",\"idempotency_key\");",
+      "\nCREATE INDEX \"feature_org_stage_idx\" ON \"features\" USING btree (\"org_id\",\"stage\");",
+      "\nCREATE UNIQUE INDEX \"feedback_idempotency_uq\" ON \"feedback\" USING btree (\"org_id\",\"idempotency_key\");",
+      "\nCREATE INDEX \"feedback_org_idx\" ON \"feedback\" USING btree (\"org_id\",\"created_at\");",
+      "\nCREATE INDEX \"feedback_feature_idx\" ON \"feedback\" USING btree (\"feature_id\");",
+      "\nCREATE INDEX \"feedback_client_idx\" ON \"feedback\" USING btree (\"client_id\");",
+      "\nALTER TABLE \"deals\" ADD CONSTRAINT \"deal_service_chk\" CHECK (\"deals\".\"service\" in ('website', 'receptionist', 'text_back', 'crm', 'follow_up', 'other', 'user', 'tester', 'creator', 'business', 'investor', 'partner'));",
+      "\nALTER TABLE \"deals\" ADD CONSTRAINT \"deal_source_chk\" CHECK (\"deals\".\"source\" in ('website_audit', 'referral', 'outreach', 'other', 'social', 'in_person'));",
+      "\nALTER TABLE \"organizations\" ADD CONSTRAINT \"org_about_chk\" CHECK (\"organizations\".\"about\" is null or char_length(\"organizations\".\"about\") <= 300);",
+      "\nALTER TABLE \"organizations\" ADD CONSTRAINT \"org_kind_chk\" CHECK (\"organizations\".\"kind\" in ('agency', 'app'));",
+      "\n-- Same lockdown as 0003: the API roles never reach these tables directly.\nALTER TABLE \"features\" ENABLE ROW LEVEL SECURITY;",
+      "\nALTER TABLE \"feedback\" ENABLE ROW LEVEL SECURITY;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1798664268422,
+    "hash": "921a1310088f1a572adb40060e3b17869b26e2b3c0d0e7ae5b6e07b2ea93964c"
+  },
+  {
+    "tag": "0010_github_progress",
+    "sql": [
+      "CREATE TABLE \"feature_pulls\" (\n\t\"org_id\" uuid NOT NULL,\n\t\"number\" integer NOT NULL,\n\t\"feature_id\" uuid NOT NULL,\n\t\"created_by\" text,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\tCONSTRAINT \"feature_pulls_org_id_number_pk\" PRIMARY KEY(\"org_id\",\"number\"),\n\tCONSTRAINT \"feature_pull_number_chk\" CHECK (\"feature_pulls\".\"number\" > 0)\n);\n",
+      "\nALTER TABLE \"organizations\" ADD COLUMN \"github_repo\" text;",
+      "\nALTER TABLE \"feature_pulls\" ADD CONSTRAINT \"feature_pulls_org_id_organizations_id_fk\" FOREIGN KEY (\"org_id\") REFERENCES \"public\".\"organizations\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "\nALTER TABLE \"feature_pulls\" ADD CONSTRAINT \"feature_pulls_feature_id_features_id_fk\" FOREIGN KEY (\"feature_id\") REFERENCES \"public\".\"features\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "\nALTER TABLE \"feature_pulls\" ADD CONSTRAINT \"feature_pulls_created_by_user_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"user\"(\"id\") ON DELETE set null ON UPDATE no action;",
+      "\nCREATE INDEX \"feature_pull_feature_idx\" ON \"feature_pulls\" USING btree (\"feature_id\");",
+      "\n-- Same lockdown as 0003: the API roles never reach this table directly.\nALTER TABLE \"feature_pulls\" ENABLE ROW LEVEL SECURITY;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1798666841268,
+    "hash": "584902a5e40ebb9186931ceddb15bb751aebbfb6fe182dc9c059fabcd42282ea"
   }
 ];

@@ -91,6 +91,10 @@ try {
   check('no deals or log entries are invented', empty[0].deals === 0 && empty[0].interactions === 0, empty);
   const rls = await q<{ relname: string; relrowsecurity: boolean }>("SELECT relname, relrowsecurity FROM pg_class WHERE relname IN ('contacts','deals','interactions','mcp_connections')");
   check('row-level security is on for the new tables', rls.length === 4 && rls.every((r) => r.relrowsecurity), rls);
+  const orgs = await q<{ kind: string; about: string | null }>('SELECT kind, about FROM organizations');
+  check('the existing workspace stays an agency workspace', orgs.length > 0 && orgs.every((o) => o.kind === 'agency' && o.about === null), orgs);
+  const roadmap = await q<{ relname: string; relrowsecurity: boolean }>("SELECT relname, relrowsecurity FROM pg_class WHERE relname IN ('features','feedback')");
+  check('row-level security is on for the roadmap tables', roadmap.length === 2 && roadmap.every((r) => r.relrowsecurity), roadmap);
   await closeDb();
 
   console.log('Running the upgrade again');

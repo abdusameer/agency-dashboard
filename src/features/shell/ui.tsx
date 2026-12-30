@@ -3,7 +3,7 @@
 // notifications and teammates open the same view.
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import type { Deal, DealStage, EventOccurrence, Note, ProfitEntry, Project } from '../../../shared/types.ts';
+import type { Deal, DealStage, EventOccurrence, FeatureKind, FeatureStage, Feedback, Note, ProfitEntry, Project } from '../../../shared/types.ts';
 
 export interface TaskDefaults {
   dueDate?: string | null;
@@ -19,6 +19,18 @@ export interface ProjectDefaults {
   name?: string;
   clientId?: string;
   dealId?: string;
+}
+export interface FeatureDefaults {
+  title?: string;
+  details?: string;
+  kind?: FeatureKind;
+  stage?: FeatureStage;
+  /** Link this feedback to the item once it's created. */
+  fromFeedback?: Feedback;
+}
+export interface FeedbackDefaults {
+  clientId?: string;
+  featureId?: string;
 }
 export interface EventDefaults {
   date?: string;
@@ -50,6 +62,13 @@ interface UI {
   noteEditor: { note: Note | null } | null;
   openNote: (note?: Note | null) => void;
   closeNote: () => void;
+  featureEditor: { id: string | null; defaults: FeatureDefaults } | null;
+  openFeature: (id: string) => void;
+  openNewFeature: (defaults?: FeatureDefaults) => void;
+  closeFeature: () => void;
+  feedbackEditor: { item: Feedback | null; defaults: FeedbackDefaults } | null;
+  openFeedback: (item: Feedback | null, defaults?: FeedbackDefaults) => void;
+  closeFeedback: () => void;
   dealId: string | null;
   openDeal: (id: string) => void;
   closeDeal: () => void;
@@ -72,6 +91,8 @@ export function UIProvider({ children }: { children: ReactNode }) {
   const [projectEditor, setProjectEditor] = useState<UI['projectEditor']>(null);
   const [profitEditor, setProfitEditor] = useState<UI['profitEditor']>(null);
   const [noteEditor, setNoteEditor] = useState<UI['noteEditor']>(null);
+  const [featureEditor, setFeatureEditor] = useState<UI['featureEditor']>(null);
+  const [feedbackEditor, setFeedbackEditor] = useState<UI['feedbackEditor']>(null);
   const [dealEditor, setDealEditor] = useState<UI['dealEditor']>(null);
   const [lume, setLume] = useState<UI['lume']>({ open: false, prompt: null });
 
@@ -112,6 +133,13 @@ export function UIProvider({ children }: { children: ReactNode }) {
       noteEditor,
       openNote: (note = null) => setNoteEditor({ note }),
       closeNote: () => setNoteEditor(null),
+      featureEditor,
+      openFeature: (id) => setFeatureEditor({ id, defaults: {} }),
+      openNewFeature: (defaults = {}) => setFeatureEditor({ id: null, defaults }),
+      closeFeature: () => setFeatureEditor(null),
+      feedbackEditor,
+      openFeedback: (item, defaults = {}) => setFeedbackEditor({ item, defaults }),
+      closeFeedback: () => setFeedbackEditor(null),
       dealId: params.get('deal'),
       openDeal: (id) => setParam('deal', id),
       closeDeal: () => setParam('deal', null),
@@ -123,7 +151,7 @@ export function UIProvider({ children }: { children: ReactNode }) {
       closeLume: () => setLume((l) => ({ ...l, open: false })),
       consumeLumePrompt: () => setLume((l) => ({ ...l, prompt: null })),
     }),
-    [params, setParam, newTask, eventEditor, eventDetails, projectEditor, profitEditor, noteEditor, dealEditor, lume],
+    [params, setParam, newTask, eventEditor, eventDetails, projectEditor, profitEditor, noteEditor, featureEditor, feedbackEditor, dealEditor, lume],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -11,6 +11,7 @@ import { useUI } from '../shell/ui.tsx';
 import { STATUSES } from './taskUtils.ts';
 import { CHECKLIST_TEMPLATES } from '../../../shared/templates.ts';
 import type { Priority, Task, TaskStatus } from '../../../shared/types.ts';
+import { useWords } from '../shell/me.tsx';
 
 export function TaskCreateDialog() {
   const ui = useUI();
@@ -26,7 +27,8 @@ function TaskForm() {
   const qc = useQueryClient();
   const toast = useToast();
   const members = useMembers().data ?? [];
-  const projects = (useProjects().data ?? []).filter((p) => p.status !== 'archived' && p.status !== 'completed');
+  const w = useWords();
+  const projects = (useProjects(undefined, !w.app).data ?? []).filter((p) => p.status !== 'archived' && p.status !== 'completed');
   const d = ui.newTask ?? {};
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -107,7 +109,8 @@ function TaskForm() {
       <Field label="Assignees" htmlFor="nt-assignees" error={errors.assigneeIds}>
         <MemberPicker id="nt-assignees" label="Assignees" members={members} value={assigneeIds} onChange={setAssigneeIds} />
       </Field>
-      <Field label="Project" htmlFor="nt-project" optional error={errors.projectId}>
+      {!w.app && (
+<Field label="Project" htmlFor="nt-project" optional error={errors.projectId}>
         <select id="nt-project" className="select" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
           <option value="">No project</option>
           {projects.map((p) => (
@@ -118,10 +121,12 @@ function TaskForm() {
           ))}
         </select>
       </Field>
+)}
       <Field label="Description" htmlFor="nt-desc" optional>
         <textarea id="nt-desc" className="textarea" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={8000} />
       </Field>
-      <Field label="Starter checklist" htmlFor="nt-template" optional hint="Adds a ready-made list of subtasks you can edit later.">
+      {!w.app && (
+<Field label="Starter checklist" htmlFor="nt-template" optional hint="Adds a ready-made list of subtasks you can edit later.">
         <select id="nt-template" className="select" value={template} onChange={(e) => setTemplate(e.target.value)}>
           <option value="">None</option>
           {CHECKLIST_TEMPLATES.map((t) => (
@@ -131,6 +136,7 @@ function TaskForm() {
           ))}
         </select>
       </Field>
+)}
       {formError && <Notice tone="danger">{formError}</Notice>}
       <div className="form-actions">
         <Button variant="ghost" onClick={ui.closeNewTask}>

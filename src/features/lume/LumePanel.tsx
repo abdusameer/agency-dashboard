@@ -13,24 +13,24 @@ import { panelIn, panelOut } from '../../lib/motion.ts';
 import { relativeTime } from '../../lib/format.ts';
 import { storage } from '../../lib/theme.ts';
 import { useUI } from '../shell/ui.tsx';
-import { tzOf, useMeData } from '../shell/me.tsx';
+import { tzOf, useMeData, kindOf } from '../shell/me.tsx';
 import { LumeText } from './LumeText.tsx';
 import { ActionCard } from './ActionCard.tsx';
 import { LUME_MAX_INPUT_CHARS } from '../../../shared/schemas.ts';
 import { formatInstant } from '../../../shared/dates.ts';
 import type { LumeAction, LumeMessage, LumeStreamEvent, RecordRef } from '../../../shared/types.ts';
 
-type Page = 'dashboard' | 'calendar' | 'tasks' | 'projects' | 'project' | 'clients' | 'client' | 'pipeline' | 'profit' | 'settings' | 'other';
+type Page = 'dashboard' | 'calendar' | 'tasks' | 'projects' | 'project' | 'clients' | 'client' | 'pipeline' | 'profit' | 'roadmap' | 'progress' | 'feedback' | 'settings' | 'other';
 
 const pageOf = (path: string): Page => {
   if (path === '/app' || path === '/app/') return 'dashboard';
   if (path.startsWith('/app/projects/')) return 'project';
   if (path.startsWith('/app/clients/')) return 'client';
   const seg = path.split('/')[2] as Page | undefined;
-  return seg && ['calendar', 'tasks', 'projects', 'clients', 'pipeline', 'profit', 'settings'].includes(seg) ? seg : 'other';
+  return seg && ['calendar', 'tasks', 'projects', 'clients', 'pipeline', 'profit', 'roadmap', 'progress', 'feedback', 'settings'].includes(seg) ? seg : 'other';
 };
 
-const STARTERS: Record<Page, string[]> = {
+const STARTERS: Partial<Record<Page, string[]>> & { other: string[] } = {
   dashboard: ['What should I focus on today?', 'Help me plan my day around my meetings.', 'Which tasks are overdue?', 'How close are we to our monthly profit goal?'],
   calendar: ['What does the team have scheduled tomorrow?', 'Help me plan my day around my meetings.', 'What deadlines do we have this week?', 'Schedule a 30-minute team check-in tomorrow at 10am.'],
   tasks: ['Which tasks are overdue?', 'What deadlines do we have this week?', 'What should I focus on today?', 'Which of my tasks can wait until next week?'],
@@ -42,6 +42,20 @@ const STARTERS: Record<Page, string[]> = {
   profit: ['How close are we to our monthly profit goal?', 'How does this month compare with the last two?', 'Which projects could bring in profit this month?', 'What’s left to reach the target?'],
   settings: ['What can you help me with?', 'What should I focus on today?', 'Which tasks are overdue?', 'Help me prepare a weekly agenda.'],
   other: ['What should I focus on today?', 'Help me prepare a weekly agenda.', 'Which tasks are overdue?', 'How close are we to our monthly profit goal?'],
+};
+
+const APP_STARTERS: typeof STARTERS = {
+  dashboard: ['What should I focus on today?', 'What are we building right now?', 'What’s new in feedback this week?', 'Who should I follow up with?'],
+  roadmap: ['What should we build next, and why?', 'Which ideas have the most feedback?', 'Break the item we’re building into tasks.', 'What’s behind its target date?'],
+  progress: ['What did we finish this week?', 'What’s being worked on right now?', 'Write release notes for this week.', 'Which open work isn’t on the roadmap?'],
+  feedback: ['What do people ask for most?', 'Sum up the problems people reported.', 'Which new feedback isn’t on the roadmap?', 'Draft a thank-you to our latest tester.'],
+  clients: ['Who haven’t we talked to in a while?', 'Who’s testing the app right now?', 'Which people gave us feedback?', 'Who might become a paying user?'],
+  client: ['Sum up where we stand with this person.', 'What feedback did they give?', 'Draft a friendly check-in message to them.', 'What should we ask them next?'],
+  pipeline: ['Which follow-ups are due today?', 'Who’s closest to paying?', 'Sum up the pipeline for this week.', 'Who has gone quiet?'],
+  tasks: ['Which tasks are overdue?', 'What deadlines do we have this week?', 'What should I focus on today?', 'Which of my tasks can wait until next week?'],
+  calendar: STARTERS.calendar!,
+  settings: ['What can you help me with?', 'What should I focus on today?', 'Which tasks are overdue?', 'Help me prepare a weekly agenda.'],
+  other: ['What should I focus on today?', 'What are we building right now?', 'Which tasks are overdue?', 'Help me prepare a weekly agenda.'],
 };
 
 const lastConv = storage<Record<string, string>>('lumera.lume.last', {});
@@ -61,6 +75,8 @@ export function LumePanel() {
   const toast = useToast();
   const location = useLocation();
   const page = pageOf(location.pathname);
+  const app = kindOf(me) === 'app';
+  const starters = app ? APP_STARTERS : STARTERS;
   const panel = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -279,7 +295,7 @@ export function LumePanel() {
             {mode === 'demo' && <span className="tag tag-violet tag-xs">Demo mode</span>}
           </h2>
           <p id="lume-sub" className="lume-sub">
-            Lumera Creative’s AI assistant
+            {app ? me.workspace!.name : 'Lumera Creative'}’s AI assistant
           </p>
         </div>
         <div className="lume-head-actions">
@@ -338,7 +354,7 @@ export function LumePanel() {
       {view === 'about' && (
         <div className="lume-side lume-about">
           <h3 className="lume-side-title">About Lume</h3>
-          <p>Lume helps with priorities, schedules, tasks and progress toward the monthly profit goal, using the records you’re allowed to see in this workspace.</p>
+          <p>Lume helps with priorities, schedules, tasks and {app ? 'what to build next' : 'progress toward the monthly profit goal'}, using the records you’re allowed to see in this workspace.</p>
           <ul className="about-list">
             <li>
               <Icon name="shield" size={16} /> Lume can only read what your role permits, and never saves a change until you confirm it.
@@ -349,9 +365,11 @@ export function LumePanel() {
             <li>
               <Icon name="history" size={16} /> Conversations are saved to your account only. Delete them any time from the history view or Settings.
             </li>
-            <li>
-              <Icon name="profit" size={16} /> Money figures come from the app’s own calculations of recorded profit — never estimates presented as fact.
-            </li>
+            {!app && (
+              <li>
+                <Icon name="profit" size={16} /> Money figures come from the app’s own calculations of recorded profit — never estimates presented as fact.
+              </li>
+            )}
           </ul>
           {mode === 'demo' && (
             <Notice tone="violet">
@@ -359,7 +377,7 @@ export function LumePanel() {
             </Notice>
           )}
           <p>Lume answers with Claude Haiku. For a harder request, write “Use Sonnet for this” or switch on Sonnet under the message box — it applies to that one message, then Lume goes back to Haiku. If a model isn’t available, Lume tells you instead of quietly switching.</p>
-          <p>Lume drafts emails, Slack replies, folder and file names and task lists. It can’t send messages or move files: copy the draft where it goes. Anything saved to the workspace is shown first and waits for your Confirm.</p>
+          <p>{app ? 'Lume drafts messages, task lists and notes. It can read the roadmap, feedback and GitHub progress, but not change them. It can’t send messages:' : 'Lume drafts emails, Slack replies, folder and file names and task lists. It can’t send messages or move files:'} copy the draft where it goes. Anything saved to the workspace is shown first and waits for your Confirm.</p>
           <p className="powered">{mode === 'live' ? `Powered by Claude${me.lume.model ? ` · ${me.lume.model}` : ''}${me.lume.sonnetModel ? ` · Sonnet on request: ${me.lume.sonnetModel}` : ''}` : 'Powered by Claude when connected'}</p>
         </div>
       )}
@@ -377,9 +395,9 @@ export function LumePanel() {
               <div className="lume-empty">
                 <LumeMark size={36} />
                 <p className="lume-empty-title">How can I help, {me.user.name.split(' ')[0]}?</p>
-                <p className="muted-sm">I look things up in your calendar, tasks, projects and profit goal, and I ask before changing anything.</p>
+                <p className="muted-sm">I look things up in your calendar, tasks, {app ? 'roadmap and feedback' : 'projects and profit goal'}, and I ask before changing anything.</p>
                 <div className="lume-starters">
-                  {STARTERS[page].map((s) => (
+                  {(starters[page] ?? starters.other).map((s) => (
                     <button key={s} type="button" className="lume-starter" onClick={() => void send(s)}>
                       {s}
                     </button>

@@ -15,6 +15,7 @@ import { STAGES } from '../../../shared/templates.ts';
 import { formatISO, formatInstant, todayIn } from '../../../shared/dates.ts';
 import { formatCents } from '../../../shared/money.ts';
 import type { Stage } from '../../../shared/types.ts';
+import { setPageTitle } from '../../lib/workspace.ts';
 
 export function ProjectPage() {
   const { id = '' } = useParams();
@@ -33,7 +34,7 @@ export function ProjectPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (q.data) document.title = `${q.data.name} · Lumera Creative`;
+    if (q.data) setPageTitle(q.data.name);
   }, [q.data]);
 
   if (q.isPending)

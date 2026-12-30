@@ -14,7 +14,8 @@ import { useLiveUpdates, type LiveNotification } from '../../lib/live.ts';
 import { relativeTime } from '../../lib/format.ts';
 import { ROLE_LABEL } from '../../../shared/permissions.ts';
 import type { Me } from '../../../shared/types.ts';
-import { MeProvider, useMeData, can } from './me.tsx';
+import { MeProvider, useMeData, useWords, can, kindOf } from './me.tsx';
+import { NewWorkspaceDialog, WorkspaceSwitcher } from './WorkspaceSwitcher.tsx';
 import { TaskPanel } from '../tasks/TaskPanel.tsx';
 import { TaskCreateDialog } from '../tasks/TaskCreateDialog.tsx';
 import { EventEditor } from '../calendar/EventEditor.tsx';
@@ -24,6 +25,8 @@ import { DealEditor } from '../crm/DealEditor.tsx';
 import { DealPanel } from '../crm/DealPanel.tsx';
 import { ProfitEditor } from '../profit/ProfitEditor.tsx';
 import { NoteEditor } from '../notes/NoteEditor.tsx';
+import { FeatureEditor } from '../roadmap/FeatureEditor.tsx';
+import { FeedbackEditor } from '../roadmap/FeedbackEditor.tsx';
 import { LumePanel } from '../lume/LumePanel.tsx';
 import { CommandPalette } from './CommandPalette.tsx';
 
@@ -35,7 +38,7 @@ interface NavItem {
   end?: boolean;
   show?: (me: Me) => boolean;
   /** Sidebar section heading shown above the first item of each group. */
-  group?: 'Sell' | 'Deliver' | 'Studio';
+  group?: 'Sell' | 'Deliver' | 'Studio' | 'Build' | 'Grow' | 'Plan';
 }
 
 // Sidebar order: what you sell, what you deliver, how the studio runs.
@@ -51,6 +54,20 @@ const NAV: NavItem[] = [
 ];
 // The phone tab bar keeps the four pages used most on the go.
 const TABS = ['/app', '/app/pipeline', '/app/calendar', '/app/tasks'];
+
+// An app workspace: what you're building, who it's for, how you plan.
+const APP_NAV: NavItem[] = [
+  { to: '/app', label: 'Today', icon: 'home', active: 'homeActive', end: true },
+  { to: '/app/roadmap', label: 'Roadmap', icon: 'roadmap', active: 'roadmapActive', group: 'Build' },
+  { to: '/app/progress', label: 'Progress', icon: 'progress', active: 'progressActive', group: 'Build' },
+  { to: '/app/feedback', label: 'Feedback', icon: 'feedback', active: 'feedbackActive', group: 'Build' },
+  { to: '/app/pipeline', label: 'Pipeline', icon: 'pipeline', active: 'pipelineActive', group: 'Grow' },
+  { to: '/app/clients', label: 'People', icon: 'people', active: 'peopleActive', group: 'Grow' },
+  { to: '/app/tasks', label: 'Tasks', icon: 'tasks', active: 'tasksActive', group: 'Plan' },
+  { to: '/app/calendar', label: 'Calendar', icon: 'calendar', active: 'calendarActive', group: 'Plan' },
+  { to: '/app/notes', label: 'Notes', icon: 'notes', active: 'notesActive', group: 'Plan' },
+];
+const APP_TABS = ['/app', '/app/roadmap', '/app/feedback', '/app/tasks'];
 
 export function AppShell({ me }: { me: Me }) {
   return (
@@ -101,8 +118,15 @@ function Shell() {
     return () => window.removeEventListener('keydown', onKey);
   }, [ui]);
 
-  const nav = NAV.filter((n) => !n.show || n.show(me));
-  const tabs = [...TABS.map((t) => nav.find((n) => n.to === t)!).filter(Boolean), ...nav.filter((n) => !TABS.includes(n.to))];
+  const app = kindOf(me) === 'app';
+  const nav = (app ? APP_NAV : NAV).filter((n) => !n.show || n.show(me));
+  const main4 = app ? APP_TABS : TABS;
+  const tabs = [...main4.map((t) => nav.find((n) => n.to === t)!).filter(Boolean), ...nav.filter((n) => !main4.includes(n.to))];
+  const [newWorkspace, setNewWorkspace] = useState(false);
+  const openNewWorkspace = useCallback(() => {
+    setMoreOpen(false);
+    setNewWorkspace(true);
+  }, []);
   const closePalette = useCallback(() => setPaletteOpen(false), []);
 
   return (
@@ -112,13 +136,13 @@ function Shell() {
       </a>
       <aside className="sidebar" aria-label="Primary">
         <div className="brand">
-          <BrandLogo size={40} />
+          <BrandLogo size={40} brand={me.workspace!} />
           <span className="brand-text">
             <span className="brand-name">{me.workspace!.name}</span>
             <span className="brand-sub">{me.workspace!.isDemo ? 'Demo workspace' : 'Workspace'}</span>
           </span>
         </div>
-        <WorkspaceSwitcher />
+        <WorkspaceSwitcher variant="sidebar" onNew={openNewWorkspace} />
         <button type="button" className="sidebar-search" onClick={() => setPaletteOpen(true)}>
           <Icon name="search" size={16} />
           <span>Search or jump to…</span>
@@ -158,7 +182,7 @@ function Shell() {
         </div>
         <header className="topbar">
           <div className="topbar-brand">
-            <BrandLogo size={32} />
+            <BrandLogo size={32} brand={me.workspace!} />
             <span className="topbar-name">{me.workspace!.name}</span>
           </div>
           <span className={`live-dot is-${live}`} title={live === 'live' ? 'Live updates on' : 'Reconnecting…'}>
@@ -210,6 +234,7 @@ function Shell() {
               <Icon name={n.icon} size={19} /> {n.label}
             </NavLink>
           ))}
+          <WorkspaceSwitcher variant="sheet" onNew={openNewWorkspace} />
           <NavLink to="/app/settings" className="more-link">
             <Icon name="settings" size={19} /> Settings
           </NavLink>
@@ -221,47 +246,17 @@ function Shell() {
       <TaskCreateDialog />
       <EventEditor />
       <EventDetails />
-      <ProjectEditor />
+      {!app && <ProjectEditor />}
       <DealEditor />
       <DealPanel />
-      <ProfitEditor />
+      {!app && <ProfitEditor />}
       <NoteEditor />
+      <FeatureEditor />
+      <FeedbackEditor />
+      <NewWorkspaceDialog open={newWorkspace} onClose={() => setNewWorkspace(false)} />
       <LumePanel />
       <CommandPalette open={paletteOpen} onClose={closePalette} nav={nav} />
     </div>
-  );
-}
-
-function WorkspaceSwitcher() {
-  const me = useMeData();
-  const qc = useQueryClient();
-  const navigate = useNavigate();
-  const toast = useToast();
-  if (me.workspaces.length < 2) return null;
-  return (
-    <label className="ws-switch">
-      <span className="sr-only">Switch workspace</span>
-      <select
-        className="ws-select"
-        value={me.workspace!.id}
-        onChange={async (e) => {
-          try {
-            await api.post('/me/active-workspace', { orgId: e.target.value });
-            qc.clear();
-            navigate('/app');
-          } catch (err) {
-            toast({ tone: 'error', message: errorMessage(err) });
-          }
-        }}
-      >
-        {me.workspaces.map((w) => (
-          <option key={w.id} value={w.id}>
-            {w.name}
-            {w.isDemo ? ' (demo)' : ''}
-          </option>
-        ))}
-      </select>
-    </label>
   );
 }
 
@@ -335,13 +330,20 @@ function UserChip() {
 function QuickAdd() {
   const me = useMeData();
   const ui = useUI();
+  const w = useWords();
   const items = [
-    { label: 'New deal', icon: 'pipeline' as const, onSelect: () => ui.openDealEditor() },
+    ...(w.app
+      ? [
+          { label: 'New roadmap item', icon: 'roadmap' as const, onSelect: () => ui.openNewFeature() },
+          { label: 'New feedback', icon: 'feedback' as const, onSelect: () => ui.openFeedback(null) },
+        ]
+      : []),
+    { label: `New ${w.deal}`, icon: 'pipeline' as const, onSelect: () => ui.openDealEditor() },
     { label: 'New task', icon: 'tasks' as const, onSelect: () => ui.openNewTask() },
     { label: 'New event', icon: 'calendarAdd' as const, onSelect: () => ui.openNewEvent() },
     { label: 'New note', icon: 'notes' as const, onSelect: () => ui.openNote() },
-    { label: 'New project', icon: 'projects' as const, onSelect: () => ui.openProjectEditor() },
-    ...(can(me, 'finance.record') ? [{ label: 'Add profit', icon: 'profit' as const, onSelect: () => ui.openProfitEditor() }] : []),
+    ...(w.app ? [] : [{ label: 'New project', icon: 'projects' as const, onSelect: () => ui.openProjectEditor() }]),
+    ...(!w.app && can(me, 'finance.record') ? [{ label: 'Add profit', icon: 'profit' as const, onSelect: () => ui.openProfitEditor() }] : []),
   ];
   return (
     <div className="quick-add">

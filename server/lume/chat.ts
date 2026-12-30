@@ -9,8 +9,8 @@ import { lumeConfig } from '../env.ts';
 import { ApiError, notFound } from '../http.ts';
 import { log } from '../log.ts';
 import { client, mapClaudeError } from './claude.ts';
-import { SYSTEM_PROMPT, contextBlock } from './prompt.ts';
-import { TOOLS, runTool, type LumeCtx } from './tools.ts';
+import { contextBlock, systemPromptFor } from './prompt.ts';
+import { runTool, toolsFor, type LumeCtx } from './tools.ts';
 import { listActions } from './actions.ts';
 import { recordUsage } from './usage.ts';
 import { demoRespond } from './demo.ts';
@@ -118,10 +118,16 @@ const STATUS_LABELS: Record<string, string> = {
   propose_task_list: 'Drafting a task list',
   list_deals: 'Checking the pipeline',
   get_client: 'Reading the client record',
+  list_roadmap: 'Checking the roadmap',
+  get_progress: 'Checking GitHub',
+  list_feedback: 'Reading feedback',
   propose_log_interaction: 'Preparing a log entry',
   list_connections: 'Checking connected accounts',
   read_connection: 'Reading a connected account',
 };
+
+const APP_STATUS_LABELS: Record<string, string> = { list_clients: 'Looking at people', get_client: 'Reading their record' };
+const statusLabel = (ctx: LumeCtx, tool: string) => (ctx.orgKind === 'app' && APP_STATUS_LABELS[tool]) || STATUS_LABELS[tool] || 'Working';
 
 export interface TurnInput {
   ctx: LumeCtx;
@@ -247,9 +253,9 @@ async function liveTurn(
   signal: AbortSignal,
 ) {
   const messages: Anthropic.MessageParam[] = [...history, { role: 'user', content: message }];
-  const tools = TOOLS.map((t) => ({ ...t, eager_input_streaming: true }));
+  const tools = toolsFor(ctx.orgKind).map((t) => ({ ...t, eager_input_streaming: true }));
   const system: Anthropic.TextBlockParam[] = [
-    { type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } },
+    { type: 'text', text: systemPromptFor(ctx), cache_control: { type: 'ephemeral' } },
     { type: 'text', text: contextBlock(ctx) },
   ];
   let text = '';
@@ -287,7 +293,7 @@ async function liveTurn(
     messages.push({ role: 'assistant', content: final.content });
     const results: Anthropic.ToolResultBlockParam[] = [];
     for (const tu of toolUses) {
-      send({ type: 'status', label: STATUS_LABELS[tu.name] ?? 'Working' });
+      send({ type: 'status', label: statusLabel(ctx, tu.name) });
       const r = await runTool(ctx, tu.name, tu.input);
       results.push({ type: 'tool_result', tool_use_id: tu.id, content: r.content, is_error: r.isError });
     }

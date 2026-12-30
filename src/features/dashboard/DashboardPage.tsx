@@ -10,7 +10,8 @@ import { formatCents } from '../../../shared/money.ts';
 import { AddedBy, useMemberLookup } from '../../components/AddedBy.tsx';
 import { NoteCard } from '../notes/NotesPage.tsx';
 import { useUI } from '../shell/ui.tsx';
-import { can, tzOf, useMeData } from '../shell/me.tsx';
+import { can, tzOf, useMeData, useWords } from '../shell/me.tsx';
+import { AppStrip, LatestFeedback, RoadmapNow } from './AppToday.tsx';
 import { BriefingCard } from '../lume/BriefingCard.tsx';
 import { GoalCard } from '../profit/GoalCard.tsx';
 import { TaskRow } from '../tasks/TaskRow.tsx';
@@ -26,6 +27,7 @@ export function DashboardPage() {
   const ui = useUI();
   const tz = tzOf(me);
   const today = todayIn(tz);
+  const w = useWords();
   const scope = useRef<HTMLDivElement>(null);
   const deals = useDeals({});
   const summary = usePipelineSummary().data;
@@ -50,7 +52,7 @@ export function DashboardPage() {
             {greetingFor(hourIn(tz))}, <em className="fx-shine">{me.user.name.split(' ')[0]}.</em>
           </h1>
           <p className="hello-sub">
-            {due.length > 0 ? `${due.length} ${due.length === 1 ? 'deal is' : 'deals are'} waiting on a follow-up` : 'No follow-ups waiting'}
+            {due.length > 0 ? `${due.length} ${due.length === 1 ? `${w.deal} is` : `${w.deals} are`} waiting on a follow-up` : 'No follow-ups waiting'}
             {next ? ` and ${next.title} starts at ${formatInstant(next.startsAt!, tz, { hour: 'numeric', minute: '2-digit' })}.` : '.'}
           </p>
         </div>
@@ -64,22 +66,33 @@ export function DashboardPage() {
           <Button variant="secondary" size="sm" icon="notes" onClick={() => ui.openNote()}>
             Note
           </Button>
-          <Button variant="secondary" size="sm" icon="projects" onClick={() => ui.openProjectEditor()}>
-            Project
-          </Button>
-          {can(me, 'finance.record') && (
+          {w.app ? (
+            <>
+              <Button variant="secondary" size="sm" icon="feedback" onClick={() => ui.openFeedback(null)}>
+                Feedback
+              </Button>
+              <Button variant="secondary" size="sm" icon="roadmap" onClick={() => ui.openNewFeature()}>
+                Roadmap item
+              </Button>
+            </>
+          ) : (
+            <Button variant="secondary" size="sm" icon="projects" onClick={() => ui.openProjectEditor()}>
+              Project
+            </Button>
+          )}
+          {!w.app && can(me, 'finance.record') && (
             <Button variant="secondary" size="sm" icon="profit" onClick={() => ui.openProfitEditor()}>
               Profit
             </Button>
           )}
           <Button variant="accent" size="sm" icon="plus" onClick={() => ui.openDealEditor()}>
-            New deal
+            New {w.deal}
           </Button>
         </div>
       </header>
 
       <div data-reveal>
-        <MoneyStrip deals={deals.data} summary={summary} today={today} tz={tz} />
+        {w.app ? <AppStrip deals={deals.data} today={today} tz={tz} /> : <MoneyStrip deals={deals.data} summary={summary} today={today} tz={tz} />}
       </div>
 
       <div className="dash-grid">
@@ -87,12 +100,22 @@ export function DashboardPage() {
           <div data-reveal>
             <TodayList due={due} today={today} />
           </div>
+          {w.app && (
+            <>
+              <div data-reveal>
+                <RoadmapNow today={today} />
+              </div>
+              <div data-reveal>
+                <LatestFeedback />
+              </div>
+            </>
+          )}
         </div>
         <div className="dash-side">
           <div data-reveal>
             <BriefingCard />
           </div>
-          <OnHold />
+          {!w.app && <OnHold />}
           <div data-reveal>
             <GoingQuiet deals={deals.data} today={today} tz={tz} />
           </div>
@@ -107,15 +130,17 @@ export function DashboardPage() {
           <div data-reveal>
             <MyPriorities />
           </div>
-          <div data-reveal>
-            <ActiveProjects />
-          </div>
+          {!w.app && (
+            <div data-reveal>
+              <ActiveProjects />
+            </div>
+          )}
           <div data-reveal>
             <TeamNotes />
           </div>
         </div>
         <div className="dash-side">
-          {can(me, 'finance.viewSummary') && (
+          {!w.app && can(me, 'finance.viewSummary') && (
             <div data-reveal>
               <GoalCard compact />
             </div>
@@ -229,6 +254,7 @@ type Row =
 
 /** Everything that needs you today, in time order, with a live "now" line. */
 function TodayList({ due, today }: { due: Deal[]; today: string }) {
+  const w = useWords();
   const me = useMeData();
   const ui = useUI();
   const tz = tzOf(me);
@@ -298,11 +324,11 @@ function TodayList({ due, today }: { due: Deal[]; today: string }) {
                   <button type="button" className="today-main" onClick={() => ui.openDeal(r.d.id)}>
                     <span className="today-title">Follow up with {r.d.contactName ?? r.d.clientName}</span>
                     <span className="today-sub">
-                      {r.d.clientName} · {r.d.title} · {stageLabel(r.d.stage)}
+                      {r.d.clientName} · {r.d.title} · {stageLabel(r.d.stage, w.kind)}
                       {r.d.valueCents !== null && ` · ${dealValue(r.d)}`}
                     </span>
                   </button>
-                  <Button size="sm" variant="ghost" className="btn-lume" leading={<LumeMark size={14} />} onClick={() => ui.openLume(followUpPrompt(r.d))}>
+                  <Button size="sm" variant="ghost" className="btn-lume" leading={<LumeMark size={14} />} onClick={() => ui.openLume(followUpPrompt(r.d, w.kind))}>
                     Draft with Lume
                   </Button>
                 </li>,
@@ -340,7 +366,7 @@ function TodayList({ due, today }: { due: Deal[]; today: string }) {
                   <button type="button" className="today-main" onClick={() => ui.openTask(t.id)}>
                     <span className="today-title">{t.title}</span>
                     <span className="today-sub">
-                      {t.projectName ?? 'Task'}
+                      {w.app ? '' : (t.projectName ?? 'Task')}
                       <AddedBy userId={t.createdBy} showVerb />
                     </span>
                   </button>
@@ -361,6 +387,7 @@ function TodayList({ due, today }: { due: Deal[]; today: string }) {
 
 /** Open deals nobody has called, emailed, texted or met in a week or more. */
 function GoingQuiet({ deals, today, tz }: { deals: Deal[] | undefined; today: string; tz: string }) {
+  const w = useWords();
   const ui = useUI();
   const lookup = useMemberLookup();
   const quiet = (deals ?? [])
@@ -378,7 +405,7 @@ function GoingQuiet({ deals, today, tz }: { deals: Deal[] | undefined; today: st
       </div>
       <div className="card-body">
         {!deals && <Skeleton h={60} />}
-        {deals && quiet.length === 0 && <p className="muted-sm">Every open deal has been in touch this week.</p>}
+        {deals && quiet.length === 0 && <p className="muted-sm">Every open {w.deal} has been in touch this week.</p>}
         <ul className="quiet-list">
           {quiet.slice(0, 5).map(({ d, days }) => {
             const owner = lookup(d.ownerId);
@@ -389,7 +416,7 @@ function GoingQuiet({ deals, today, tz }: { deals: Deal[] | undefined; today: st
                   <span className="quiet-main">
                     <span className="quiet-name">{d.clientName}</span>
                     <span className="muted-sm">
-                      {stageLabel(d.stage)}
+                      {stageLabel(d.stage, w.kind)}
                       {owner ? ` · ${owner.name.split(' ')[0]}` : ''}
                     </span>
                   </span>

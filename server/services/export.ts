@@ -7,7 +7,7 @@ import { logActivity } from './activity.ts';
 
 export async function exportWorkspace(orgId: string, actorId: string) {
   const [org] = await db.select().from(schema.organizations).where(eq(schema.organizations.id, orgId));
-  const [members, clients, projects, tasks, events, entries, goals, notes, contacts, deals, interactions] = await Promise.all([
+  const [members, clients, projects, tasks, events, entries, goals, notes, contacts, deals, interactions, features, feedback] = await Promise.all([
     listMembers(orgId),
     db.select().from(schema.clients).where(eq(schema.clients.orgId, orgId)).orderBy(asc(schema.clients.name)),
     db.select().from(schema.projects).where(eq(schema.projects.orgId, orgId)).orderBy(asc(schema.projects.createdAt)),
@@ -19,6 +19,8 @@ export async function exportWorkspace(orgId: string, actorId: string) {
     db.select().from(schema.contacts).where(eq(schema.contacts.orgId, orgId)).orderBy(asc(schema.contacts.createdAt)),
     db.select().from(schema.deals).where(eq(schema.deals.orgId, orgId)).orderBy(asc(schema.deals.createdAt)),
     db.select().from(schema.interactions).where(eq(schema.interactions.orgId, orgId)).orderBy(asc(schema.interactions.occurredAt)),
+    db.select().from(schema.features).where(eq(schema.features.orgId, orgId)).orderBy(asc(schema.features.createdAt)),
+    db.select().from(schema.feedback).where(eq(schema.feedback.orgId, orgId)).orderBy(asc(schema.feedback.createdAt)),
   ]);
   const taskIds = tasks.map((t) => t.id);
   const eventIds = events.map((e) => e.id);
@@ -38,7 +40,7 @@ export async function exportWorkspace(orgId: string, actorId: string) {
   return {
     exportedAt: new Date().toISOString(),
     format: 'lumera-creative-export/2',
-    workspace: { name: org.name, timezone: org.timezone, weekStartsOn: org.weekStartsOn, defaultTargetCents: org.defaultTargetCents, isDemo: org.isDemo },
+    workspace: { name: org.name, kind: org.kind, about: org.about, timezone: org.timezone, weekStartsOn: org.weekStartsOn, defaultTargetCents: org.defaultTargetCents, isDemo: org.isDemo },
     members: members.map((m) => ({ id: m.id, name: m.name, email: m.email, role: m.role, jobTitle: m.jobTitle, joinedAt: m.joinedAt })),
     clients: clients.map(strip),
     projects: projects.map(strip),
@@ -59,6 +61,7 @@ export async function exportWorkspace(orgId: string, actorId: string) {
     contacts: contacts.map(strip),
     deals: deals.map(strip),
     interactions: interactions.map(strip),
+    ...(org.kind === 'app' ? { roadmap: features.map(strip), feedback: feedback.map(strip) } : {}),
   };
 }
 
