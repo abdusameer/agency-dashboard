@@ -54,7 +54,8 @@ const SCHEMA = {
     summary: { type: 'string', description: 'Two or three calm sentences about the day. Facts only, plus at most one gentle observation.' },
     priorities: {
       type: 'array',
-      maxItems: 3,
+      // The API refuses maxItems, so liveWrite keeps the first three.
+      description: 'At most three, most important first.',
       items: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false },
     },
   },
