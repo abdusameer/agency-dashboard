@@ -94,6 +94,14 @@ export const lumeConfig = {
   perMinute: int('LUME_REQUESTS_PER_MINUTE', 8),
 };
 
+// ─── GitHub (app workspaces' Progress page) ──────────────────────────────
+// A read-only key for the app's repository. The app only ever reads with it.
+// GITHUB_API_URL exists for tests and is ignored in production.
+export const github = {
+  token: process.env.GITHUB_READ_TOKEN ?? '',
+  api: ((!isProd && process.env.GITHUB_API_URL) || 'https://api.github.com').replace(/\/$/, ''),
+};
+
 // ─── Live updates on Supabase ────────────────────────────────────────────
 // On Supabase, changes are announced through Realtime broadcast instead of
 // the in-process event stream. Messages carry only "what changed" topics.

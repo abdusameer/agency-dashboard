@@ -11,6 +11,7 @@ import { STAGES } from '../../../shared/templates.ts';
 import { formatISO, todayIn } from '../../../shared/dates.ts';
 import type { Project } from '../../../shared/types.ts';
 import { HoldBadge } from '../clients/hold.tsx';
+import { setPageTitle } from '../../lib/workspace.ts';
 
 export function StagePips({ stage }: { stage: Project['stage'] }) {
   const idx = STAGES.findIndex((s) => s.value === stage);
@@ -65,7 +66,7 @@ export function ProjectsPage() {
   const [filter, setFilter] = useState<'open' | 'completed' | 'all'>('open');
   const q = useProjects(filter === 'open' ? 'planned,active,on_hold' : filter === 'completed' ? 'completed,archived' : undefined);
   useEffect(() => {
-    document.title = 'Projects · Lumera Creative';
+    setPageTitle('Projects');
   }, []);
   return (
     <div className="page">

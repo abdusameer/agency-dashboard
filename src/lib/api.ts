@@ -1,4 +1,5 @@
 import type { ApiErrorBody } from '../../shared/types.ts';
+import { tabWorkspace } from './workspace.ts';
 
 /**
  * Where the API lives. Empty (same origin) in development and when the Node
@@ -44,7 +45,8 @@ export const sessionToken = {
 };
 export const authHeaders = (): Record<string, string> => {
   const token = sessionToken.get();
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  const workspace = tabWorkspace.get();
+  return { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(workspace ? { 'X-Lumera-Workspace': workspace } : {}) };
 };
 
 export class ApiRequestError extends Error {
@@ -94,7 +96,9 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   if (!res.ok) {
     const err = (data as ApiErrorBody | null)?.error ?? { code: 'http_error', message: `The server responded with ${res.status}. Please try again.`, retryable: res.status >= 500 };
     if (res.status === 401) sessionToken.clear();
-    if (res.status === 401 || res.status === 423) sessionListeners.forEach((fn) => fn(err.code));
+    // Removed from this tab's workspace: fall back to one they can open.
+    if (err.code === 'wrong_workspace') tabWorkspace.set(null);
+    if (res.status === 401 || res.status === 423 || err.code === 'wrong_workspace') sessionListeners.forEach((fn) => fn(err.code));
     throw new ApiRequestError(res.status, err);
   }
   return data as T;

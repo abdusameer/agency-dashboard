@@ -22,7 +22,7 @@ export const authClient = createAuthClient({
 });
 
 /** A network failure (server unreachable) as an auth error, so forms can show it. */
-export const unreachable = () => ({ data: null, error: { code: 'NETWORK', status: 0, message: 'Couldn’t reach the Lumera server. Check your connection and try again.' } as { code?: string; status: number; message: string } });
+export const unreachable = () => ({ data: null, error: { code: 'NETWORK', status: 0, message: 'Couldn’t reach the server. Check your connection and try again.' } as { code?: string; status: number; message: string } });
 
 /** Absolute address of a page in this app, for links that leave it (emails, copied links). */
 export const appHref = (path: string) => new URL(path.replace(/^\//, ''), window.location.origin + import.meta.env.BASE_URL).href;

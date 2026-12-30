@@ -14,16 +14,21 @@ import { listMembers } from '../services/members.ts';
 import { listNotes } from '../services/notes.ts';
 import { connections, readConnection } from './connections.ts';
 import { listDeals, listInteractions, pipelineSummary } from '../services/crm.ts';
-import { serviceLabel, sourceLabel, stageLabel } from '../../shared/crm.ts';
+import { listFeatures, listFeedback } from '../services/roadmap.ts';
+import { getProgress } from '../services/github.ts';
+import { dealStages, serviceLabel, sourceLabel, stageLabel, wordsFor, type WorkspaceKind } from '../../shared/crm.ts';
+import { featureKindLabel, featureStageLabel, feedbackKindLabel, type FeatureStage } from '../../shared/roadmap.ts';
 import { proposeAction } from './actions.ts';
 import { can, type PermissionContext, type Role } from '../../shared/permissions.ts';
 import { addDays, diffDays, formatInstant, formatISO, formatMonth, isISODate, monthKey } from '../../shared/dates.ts';
 import { formatCents } from '../../shared/money.ts';
-import type { EventOccurrence, LumeAction, RecordRef, Task } from '../../shared/types.ts';
+import type { EventOccurrence, LumeAction, RecordRef, Task, Pull } from '../../shared/types.ts';
 
 export interface LumeCtx {
   orgId: string;
   orgName: string;
+  orgKind: WorkspaceKind;
+  orgAbout: string | null;
   userId: string;
   userName: string;
   role: Role;
@@ -300,6 +305,51 @@ export const TOOLS: Anthropic.Tool[] = [
   },
 ];
 
+// ─── App workspaces ──────────────────────────────────────────────────────
+
+// Connected accounts too: the only one offered is the agency's own Slack app.
+const AGENCY_ONLY = new Set(['list_connections', 'read_connection', 'list_projects', 'get_project', 'get_profit_summary']);
+/** Same tools, described in the app workspace's words. */
+const APP_WORDING: Record<string, string> = {
+  list_clients: 'Everyone the team talks to about the app (users, testers, creators, gyms, investors, partners), with how many open leads each has and when they were last contacted.',
+  get_client:
+    'Everything about one person or organization: contacts (names, emails, phones, contact ids), leads (stage, who they are to the team, next step, follow-up, deal ids), the call/email/text/meeting log, and notes. Use before summarizing or writing to them. Pass client_id, or the name if you do not know the id.',
+  list_deals: `Leads in the pipeline with the person, stage (${dealStages('app').map((s) => s.label).join(', ')}), who they are, expected value, owner, next step and follow-up date, plus totals calculated by the app. "open" = not yet Paying or Not now; "won" = Paying; "lost" = Not now; "follow_ups" = open leads whose follow-up is today or overdue. With client_id, also returns the latest logged conversations with that person.`,
+  propose_task_list: 'Propose several tasks at once, for example the steps to build a roadmap item. Nothing is saved until the person confirms. At most 12 tasks.',
+  propose_log_interaction:
+    "Propose adding an entry to a person's call/email/text/meeting log, after the person you are talking with says it happened. Optionally sets the lead's next follow-up date (needs deal_id). Nothing is saved until they confirm. Never use this to claim a message was sent.",
+};
+const APP_TOOLS: Anthropic.Tool[] = [
+  {
+    name: 'list_roadmap',
+    description: 'Features, improvements and bugs on the app roadmap with stage (Idea, Planned, Building, Testing, Shipped), priority, owner, target date, details and how many pieces of feedback each has. "open" = everything not shipped (default).',
+    input_schema: { type: 'object', properties: { filter: { type: 'string', enum: ['open', 'shipped', 'all'] } }, additionalProperties: false },
+  },
+  {
+    name: 'get_progress',
+    description: "Development progress from the app's GitHub repository: pull requests merged in the last 7 days and before, ones still open, recent commits, and whether automated checks pass. Use for what was finished or built recently and what is being worked on now.",
+    input_schema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'list_feedback',
+    description: 'What people said about the app, newest first: idea, problem, praise or question, who said it and the roadmap item it is linked to. "new" = not looked at yet.',
+    input_schema: {
+      type: 'object',
+      properties: { status: { type: 'string', enum: ['new', 'noted', 'done'] }, feature_id: str('Only feedback about this roadmap item id'), client_id: str('Only feedback from this person') },
+      additionalProperties: false,
+    },
+  },
+];
+/** Drops the project option from a tool's inputs: app workspaces have none. */
+function withoutProject(t: Anthropic.Tool): Anthropic.Tool {
+  const props = t.input_schema.properties as Record<string, unknown> | undefined;
+  if (!props?.project_id) return t;
+  const { project_id: _p, ...properties } = props;
+  return { ...t, input_schema: { ...t.input_schema, properties } };
+}
+const APP_TOOLSET: Anthropic.Tool[] = [...TOOLS.filter((t) => !AGENCY_ONLY.has(t.name)).map((t) => withoutProject(APP_WORDING[t.name] ? { ...t, description: APP_WORDING[t.name] } : t)), ...APP_TOOLS];
+export const toolsFor = (kind: WorkspaceKind) => (kind === 'app' ? APP_TOOLSET : TOOLS);
+
 // ─── Execution ───────────────────────────────────────────────────────────
 
 const optDate = z.string().refine(isISODate, 'must be YYYY-MM-DD').optional();
@@ -321,6 +371,8 @@ const inputs = {
   list_deals: z.object({ filter: z.enum(['open', 'follow_ups', 'won', 'lost', 'all']).optional(), client_id: z.string().uuid().optional() }),
   list_members: z.object({}),
   list_notes: z.object({ query: z.string().max(100).optional(), limit: z.number().int().min(1).max(30).optional() }),
+  list_roadmap: z.object({ filter: z.enum(['open', 'shipped', 'all']).optional() }),
+  list_feedback: z.object({ status: z.enum(['new', 'noted', 'done']).optional(), feature_id: z.string().uuid().optional(), client_id: z.string().uuid().optional() }),
   get_profit_summary: z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional() }),
 };
 
@@ -343,6 +395,8 @@ export async function runTool(ctx: LumeCtx, name: string, rawInput: unknown): Pr
 }
 
 async function dispatch(ctx: LumeCtx, name: string, raw: unknown): Promise<unknown> {
+  // Only the tools that exist in this kind of workspace, whatever was asked for.
+  if (!toolsFor(ctx.orgKind).some((t) => t.name === name)) throw new ToolInputError(`Unknown tool ${name}.`);
   switch (name) {
     case 'list_connections':
       return (await connections(ctx)).filter(p => p.connected).map(({ id, label }) => ({ id, label }));
@@ -420,7 +474,7 @@ async function dispatch(ctx: LumeCtx, name: string, raw: unknown): Promise<unkno
       };
     }
     case 'list_clients': {
-      touched(ctx, 'Clients');
+      touched(ctx, wordsFor(ctx.orgKind).Clients);
       const clients = await listClients(ctx.orgId);
       return {
         clients: clients.map((c) => ({
@@ -437,7 +491,7 @@ async function dispatch(ctx: LumeCtx, name: string, raw: unknown): Promise<unkno
     }
     case 'get_client': {
       const i = inputs.get_client.parse(raw);
-      touched(ctx, 'Clients');
+      touched(ctx, wordsFor(ctx.orgKind).Clients);
       let id = i.client_id;
       if (!id) {
         if (!i.name) throw new ToolInputError('Give client_id or name.');
@@ -469,7 +523,7 @@ async function dispatch(ctx: LumeCtx, name: string, raw: unknown): Promise<unkno
           ref: remember(ctx, { type: 'deal', id: d.id, title: d.title, href: `/app/pipeline?deal=${d.id}`, subtitle: d.clientName }),
           deal_id: d.id,
           title: d.title,
-          stage: stageLabel(d.stage),
+          stage: stageLabel(d.stage, ctx.orgKind),
           service: serviceLabel(d.service),
           value: d.valueCents === null ? 'no quote yet' : `${formatCents(d.valueCents)}${d.billing === 'monthly' ? ' per month' : ' one time'}`,
           owner: d.ownerId ? (ctx.memberNames.get(d.ownerId) ?? 'former member') : 'unassigned',
@@ -519,7 +573,7 @@ async function dispatch(ctx: LumeCtx, name: string, raw: unknown): Promise<unkno
         deals: deals.map((d) => ({
           ref: remember(ctx, { type: 'deal', id: d.id, title: d.title, href: `/app/pipeline?deal=${d.id}`, subtitle: d.clientName }),
           client: remember(ctx, { type: 'client', id: d.clientId, title: d.clientName, href: `/app/clients/${d.clientId}` }),
-          stage: stageLabel(d.stage),
+          stage: stageLabel(d.stage, ctx.orgKind),
           service: serviceLabel(d.service),
           value: d.valueCents === null ? 'no quote yet' : `${formatCents(d.valueCents)}${d.billing === 'monthly' ? ' per month' : ' one time'}`,
           owner: d.ownerId ? (ctx.memberNames.get(d.ownerId) ?? 'former member') : 'unassigned',
@@ -560,6 +614,72 @@ async function dispatch(ctx: LumeCtx, name: string, raw: unknown): Promise<unkno
           written_by: ctx.memberNames.get(n.createdBy ?? '') ?? 'former member',
           last_edited_by: n.updatedBy && n.updatedBy !== n.createdBy ? (ctx.memberNames.get(n.updatedBy) ?? 'former member') : undefined,
           updated_at: n.updatedAt,
+        })),
+      };
+    }
+    case 'list_roadmap': {
+      const i = inputs.list_roadmap.parse(raw);
+      touched(ctx, 'Roadmap');
+      const filter = i.filter ?? 'open';
+      const stages: FeatureStage[] | undefined = filter === 'all' ? undefined : filter === 'shipped' ? ['shipped'] : ['idea', 'planned', 'building', 'testing'];
+      const items = await listFeatures(ctx.orgId, { stages, limit: 80 });
+      return {
+        count: items.length,
+        items: items.map((f) => ({
+          ref: remember(ctx, { type: 'feature', id: f.id, title: f.title, href: `/app/roadmap?item=${f.id}`, subtitle: featureStageLabel(f.stage) }),
+          id: f.id,
+          title: f.title,
+          kind: featureKindLabel(f.kind),
+          stage: featureStageLabel(f.stage),
+          priority: f.priority,
+          owner: f.ownerId ? (ctx.memberNames.get(f.ownerId) ?? 'former member') : 'unassigned',
+          target: f.stage !== 'shipped' && f.targetDate ? dueLabel(f.targetDate, ctx.today) : undefined,
+          shipped_on: f.shippedAt ? formatInstant(f.shippedAt, ctx.tz, { month: 'short', day: 'numeric', year: 'numeric' }) : undefined,
+          feedback_count: f.feedbackCount,
+          details: f.details.slice(0, 600) || undefined,
+        })),
+      };
+    }
+    case 'get_progress': {
+      const [org] = await db.select({ id: schema.organizations.id, githubRepo: schema.organizations.githubRepo }).from(schema.organizations).where(eq(schema.organizations.id, ctx.orgId));
+      const p = await getProgress(org);
+      if (!p.data) return { connected: false, note: p.message ?? (p.status === 'unset' ? 'No GitHub repository is connected. An owner can add it in Settings → Workspace.' : 'The GitHub key has not been added on the server yet.') };
+      touched(ctx, 'GitHub');
+      const d = p.data;
+      const when = (at: string) => formatInstant(at, ctx.tz, { weekday: 'short', month: 'short', day: 'numeric' });
+      const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
+      const pull = (x: Pull) => ({
+        number: x.number,
+        title: x.title,
+        by: x.author,
+        [x.state === 'merged' ? 'merged' : 'opened']: when(x.at),
+        draft: x.state === 'draft' || undefined,
+        roadmap_item: x.featureId ? remember(ctx, { type: 'feature', id: x.featureId, title: x.featureTitle ?? 'Roadmap item', href: `/app/roadmap?item=${x.featureId}` }) : undefined,
+      });
+      return {
+        connected: true,
+        checks: d.checks?.state ?? 'not available',
+        merged_last_7_days: d.merged.filter((x) => x.at >= weekAgo).slice(0, 30).map(pull),
+        merged_before: d.merged.filter((x) => x.at < weekAgo).slice(0, 10).map(pull),
+        open: d.open.slice(0, 20).map(pull),
+        commits_last_7_days: d.week.more ? 'more than 100' : d.week.commits,
+        latest_commits: d.commits.map((c) => ({ title: c.title, by: c.author, on: when(c.at) })),
+      };
+    }
+    case 'list_feedback': {
+      const i = inputs.list_feedback.parse(raw);
+      touched(ctx, 'Feedback');
+      const items = await listFeedback(ctx.orgId, { status: i.status, featureId: i.feature_id, clientId: i.client_id, limit: 60 });
+      return {
+        count: items.length,
+        feedback: items.map((f) => ({
+          ref: remember(ctx, { type: 'feedback', id: f.id, title: f.body.length > 60 ? `${f.body.slice(0, 57)}…` : f.body, href: `/app/feedback?item=${f.id}`, subtitle: f.clientName ?? undefined }),
+          kind: feedbackKindLabel(f.kind),
+          status: f.status,
+          said: f.body.slice(0, 800),
+          from: f.clientId ? remember(ctx, { type: 'client', id: f.clientId, title: f.clientName ?? 'Someone', href: `/app/clients/${f.clientId}` }) : 'not recorded',
+          about: f.featureId ? remember(ctx, { type: 'feature', id: f.featureId, title: f.featureTitle ?? 'Roadmap item', href: `/app/roadmap?item=${f.featureId}` }) : undefined,
+          added: formatInstant(f.createdAt, ctx.tz, { month: 'short', day: 'numeric', year: 'numeric' }),
         })),
       };
     }

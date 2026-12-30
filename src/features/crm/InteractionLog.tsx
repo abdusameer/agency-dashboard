@@ -7,7 +7,7 @@ import { useToast } from '../../components/Toast.tsx';
 import { api, ApiRequestError, errorMessage } from '../../lib/api.ts';
 import { invalidateCrm } from '../../lib/queries.ts';
 import { firstName } from '../../lib/format.ts';
-import { can, tzOf, useMeData } from '../shell/me.tsx';
+import { can, tzOf, useMeData, useWords } from '../shell/me.tsx';
 import { INTERACTION_KINDS, kindLabel } from '../../../shared/crm.ts';
 import { formatISO, formatInstant } from '../../../shared/dates.ts';
 import type { Contact, Deal, Interaction, InteractionKind } from '../../../shared/types.ts';
@@ -30,7 +30,8 @@ export function LogForm({
 }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const [kind, setKind] = useState<InteractionKind>('call');
+  const w = useWords();
+  const [kind, setKind] = useState<InteractionKind>(w.app ? 'text' : 'call');
   const [summary, setSummary] = useState('');
   const [dealId, setDealId] = useState(fixedDeal ?? '');
   const [contactId, setContactId] = useState('');
@@ -41,7 +42,7 @@ export function LogForm({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!summary.trim()) return setError('Say what happened, e.g. “Left a voicemail about the audit”.');
+    if (!summary.trim()) return setError(`Say what happened, e.g. “${w.app ? 'Sent them the test link' : 'Left a voicemail about the audit'}”.`);
     setBusy(true);
     setError(null);
     try {
@@ -88,8 +89,8 @@ export function LogForm({
       />
       <div className="log-row">
         {!fixedDeal && openDeals.length > 0 && (
-          <select className="select select-sm" aria-label="Deal" value={dealId} onChange={(e) => setDealId(e.target.value)}>
-            <option value="">No deal</option>
+          <select className="select select-sm" aria-label={w.Deal} value={dealId} onChange={(e) => setDealId(e.target.value)}>
+            <option value="">No {w.deal}</option>
             {openDeals.map((d) => (
               <option key={d.id} value={d.id}>
                 {d.title}

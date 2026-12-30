@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api, apiUrl } from './api.ts';
-import { invalidateCrm, invalidateEvents, invalidateProfit, invalidateWork, keys } from './queries.ts';
+import { invalidateCrm, invalidateEvents, invalidateProfit, invalidateRoadmap, invalidateWork, keys } from './queries.ts';
 import type { NotificationItem, Page } from '../../shared/types.ts';
 
-type Topic = 'tasks' | 'events' | 'projects' | 'clients' | 'profit' | 'members' | 'workspace' | 'activity' | 'notifications' | 'briefing' | 'notes' | 'deals';
+type Topic = 'tasks' | 'events' | 'projects' | 'clients' | 'profit' | 'members' | 'workspace' | 'activity' | 'notifications' | 'briefing' | 'notes' | 'deals' | 'roadmap';
 export type LiveState = 'connecting' | 'live' | 'reconnecting';
 export interface LiveNotification {
   title: string;
@@ -47,6 +47,7 @@ export function useLiveUpdates(scope: { orgId: string; userId: string }, onNotif
       void qc.invalidateQueries({ queryKey: keys.notifications });
       void qc.invalidateQueries({ queryKey: keys.notes });
       invalidateCrm(qc);
+      invalidateRoadmap(qc);
     };
     const connected = () => {
       if (retry > 0) refreshAll();
@@ -75,7 +76,7 @@ export function useLiveUpdates(scope: { orgId: string; userId: string }, onNotif
     } else {
       let source: EventSource | null = null;
       const connect = () => {
-        source = new EventSource(apiUrl('/api/stream'));
+        source = new EventSource(apiUrl(`/api/stream?workspace=${encodeURIComponent(scope.orgId)}`));
         source.addEventListener('ready', connected);
         source.addEventListener('change', (e) => onChange(JSON.parse((e as MessageEvent).data) as Change));
         source.onerror = () => {
@@ -84,7 +85,21 @@ export function useLiveUpdates(scope: { orgId: string; userId: string }, onNotif
         };
       };
       connect();
-      stop = () => source?.close();
+      // A page the browser keeps for Back would hold its connection open, and
+      // it allows only six; let go when leaving and reconnect on return.
+      const leave = () => source?.close();
+      const back = (e: PageTransitionEvent) => {
+        if (!e.persisted) return;
+        refreshAll();
+        connect();
+      };
+      window.addEventListener('pagehide', leave);
+      window.addEventListener('pageshow', back);
+      stop = () => {
+        window.removeEventListener('pagehide', leave);
+        window.removeEventListener('pageshow', back);
+        source?.close();
+      };
     }
     return () => {
       closed = true;
@@ -112,6 +127,7 @@ function applyChange(qc: QueryClient, topics: Topic[]) {
   }
   if (t.has('workspace')) void qc.invalidateQueries({ queryKey: keys.me });
   if (t.has('activity')) void qc.invalidateQueries({ queryKey: keys.activity });
+  if (t.has('roadmap')) invalidateRoadmap(qc);
   if (t.has('notes')) void qc.invalidateQueries({ queryKey: keys.notes });
   if (t.has('notifications')) void qc.invalidateQueries({ queryKey: keys.notifications });
 }

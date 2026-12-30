@@ -12,6 +12,7 @@ import { clientCrmStats, insertContact, listContacts, listDeals, listInteraction
 import { addDays, todayIn } from '../../shared/dates.ts';
 import { STAGE_TEMPLATES, STAGES, type Stage } from '../../shared/templates.ts';
 import type { Client, ClientDetail, ClientStatus, Project, ProjectStatus, TaskConflict } from '../../shared/types.ts';
+import { wordsFor } from '../../shared/crm.ts';
 
 const P = schema.projects;
 const C = schema.clients;
@@ -65,7 +66,10 @@ const toClient = (r: typeof C.$inferSelect, projectCount: number, crm?: { openDe
   updatedAt: r.updatedAt.toISOString(),
 });
 
-const duplicateClient = () => new ApiError(409, 'duplicate', 'A client with that name already exists.', { fields: { name: 'A client with that name already exists.' } });
+const duplicateClient = (kind: Actor['kind']) => {
+  const message = `${kind === 'app' ? 'Someone' : 'A client'} with that name already exists.`;
+  return new ApiError(409, 'duplicate', message, { fields: { name: message } });
+};
 
 export interface ClientInput {
   name: string;
@@ -84,13 +88,13 @@ export async function createClient(actor: Actor, input: ClientInput): Promise<Cl
         .values({ orgId: actor.orgId, name: input.name, website: input.website ?? null, notes: input.notes ?? null, status: input.status ?? 'active', createdBy: actor.userId })
         .returning();
       if (input.contactName || input.contactEmail) await insertContact(tx, actor, r.id, { name: (input.contactName || input.contactEmail)!, email: input.contactEmail ?? null, isPrimary: true });
-      await logActivity(tx, { orgId: actor.orgId, actorId: actor.userId, verb: 'created', entityType: 'client', entityId: r.id, summary: `added client ${input.name}` });
+      await logActivity(tx, { orgId: actor.orgId, actorId: actor.userId, verb: 'created', entityType: 'client', entityId: r.id, summary: `added ${actor.kind === 'app' ? '' : 'client '}${input.name}` });
       return r;
     });
     publish(actor.orgId, { topics: ['clients', 'activity'], actorId: actor.userId });
     return getClient(actor.orgId, row.id);
   } catch (err) {
-    if (isUniqueViolation(err, 'client_org_name_uq')) throw duplicateClient();
+    if (isUniqueViolation(err, 'client_org_name_uq')) throw duplicateClient(actor.kind);
     throw err;
   }
 }
@@ -104,13 +108,13 @@ export async function updateClient(actor: Actor, id: string, patch: Partial<Clie
       const [r] = await tx.update(C).set(set).where(and(eq(C.orgId, actor.orgId), eq(C.id, id))).returning();
       if (!r) throw notFound('That client');
       await upsertPrimaryFromClientForm(tx, actor, id, patch.contactName, patch.contactEmail);
-      await logActivity(tx, { orgId: actor.orgId, actorId: actor.userId, verb: patch.archived ? 'archived' : 'updated', entityType: 'client', entityId: id, summary: `${patch.archived ? 'archived' : 'updated'} client ${r.name}` });
+      await logActivity(tx, { orgId: actor.orgId, actorId: actor.userId, verb: patch.archived ? 'archived' : 'updated', entityType: 'client', entityId: id, summary: `${patch.archived ? 'archived' : 'updated'} ${actor.kind === 'app' ? '' : 'client '}${r.name}` });
       return r;
     });
     publish(actor.orgId, { topics: ['clients', 'projects', 'deals', 'activity'], actorId: actor.userId });
     return getClient(actor.orgId, row.id);
   } catch (err) {
-    if (isUniqueViolation(err, 'client_org_name_uq')) throw duplicateClient();
+    if (isUniqueViolation(err, 'client_org_name_uq')) throw duplicateClient(actor.kind);
     throw err;
   }
 }
@@ -121,10 +125,10 @@ export async function deleteClient(actor: Actor, id: string) {
   const [{ n }] = await db.select({ n: count() }).from(P).where(eq(P.clientId, id));
   if (Number(n) > 0) throw new ApiError(409, 'in_use', `${row.name} has ${n} project${Number(n) === 1 ? '' : 's'}. Archive the client instead so their history stays intact.`);
   const [{ d }] = await db.select({ d: count() }).from(schema.deals).where(eq(schema.deals.clientId, id));
-  if (Number(d) > 0) throw new ApiError(409, 'in_use', `${row.name} has ${d} deal${Number(d) === 1 ? '' : 's'}. Archive the client instead so the sales history stays intact.`);
+  if (Number(d) > 0) throw new ApiError(409, 'in_use', `${row.name} has ${d} ${Number(d) === 1 ? wordsFor(actor.kind).deal : wordsFor(actor.kind).deals}. Archive the ${wordsFor(actor.kind).client} instead so the history stays intact.`);
   await db.transaction(async (tx) => {
     await tx.delete(C).where(eq(C.id, id));
-    await logActivity(tx, { orgId: actor.orgId, actorId: actor.userId, verb: 'deleted', entityType: 'client', entityId: id, summary: `deleted client ${row.name}` });
+    await logActivity(tx, { orgId: actor.orgId, actorId: actor.userId, verb: 'deleted', entityType: 'client', entityId: id, summary: `deleted ${actor.kind === 'app' ? '' : 'client '}${row.name}` });
   });
   publish(actor.orgId, { topics: ['clients', 'activity'], actorId: actor.userId });
 }
@@ -355,7 +359,7 @@ export async function createProject(actor: Actor, tz: string, input: ProjectInpu
       return { id: p.id, tasksCreated, assigned };
     })
     .catch((err) => {
-      if (isUniqueViolation(err, 'client_org_name_uq')) throw duplicateClient();
+      if (isUniqueViolation(err, 'client_org_name_uq')) throw duplicateClient(actor.kind);
       throw err;
     });
   publish(actor.orgId, { topics: ['projects', 'clients', 'tasks', 'activity', ...(input.dealId ? (['deals'] as const) : [])], actorId: actor.userId });

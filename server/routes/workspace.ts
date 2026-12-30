@@ -23,12 +23,19 @@ workspace.patch('/workspace', async (c) => {
   assertCan(c, 'workspace.manage');
   const input = await readJson(c, workspaceSchema);
   const org = c.get('org');
-  await db
-    .update(schema.organizations)
-    .set({ ...input, updatedAt: new Date() })
-    .where(eq(schema.organizations.id, org.id));
+  if (org.kind !== 'app') delete input.githubRepo;
+  // The key is the server's, so only an owner chooses what is read with it.
+  if (input.githubRepo !== undefined) assertCan(c, 'workspace.connect');
+  await db.transaction(async (tx) => {
+    await tx
+      .update(schema.organizations)
+      .set({ ...input, updatedAt: new Date() })
+      .where(eq(schema.organizations.id, org.id));
+    // Pull request numbers mean nothing in another repository.
+    if (input.githubRepo !== undefined && input.githubRepo !== org.githubRepo) await tx.delete(schema.featurePulls).where(eq(schema.featurePulls.orgId, org.id));
+  });
   await logActivity(db, { orgId: org.id, actorId: c.get('user').id, verb: 'updated', entityType: 'workspace', entityId: org.id, summary: 'updated workspace settings' });
-  publish(org.id, { topics: ['workspace', 'profit', 'activity'], actorId: c.get('user').id });
+  publish(org.id, { topics: ['workspace', 'profit', 'roadmap', 'activity'], actorId: c.get('user').id });
   return c.json({ ok: true });
 });
 

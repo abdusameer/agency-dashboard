@@ -2,9 +2,10 @@
 import type { Permission, Role } from './permissions.ts';
 import type { Recurrence } from './recurrence.ts';
 import type { Stage } from './templates.ts';
-import type { DealBilling, DealService, DealSource, DealStage, InteractionKind } from './crm.ts';
+import type { DealBilling, DealService, DealSource, DealStage, InteractionKind, WorkspaceKind } from './crm.ts';
+import type { FeatureKind, FeaturePriority, FeatureStage, FeedbackKind, FeedbackStatus } from './roadmap.ts';
 
-export type { Permission, Role, Recurrence, Stage, DealBilling, DealService, DealSource, DealStage, InteractionKind };
+export type { Permission, Role, Recurrence, Stage, DealBilling, DealService, DealSource, DealStage, InteractionKind, WorkspaceKind, FeatureKind, FeaturePriority, FeatureStage, FeedbackKind, FeedbackStatus };
 
 export interface ApiErrorBody {
   error: {
@@ -38,6 +39,7 @@ export interface Member {
 export interface OrgSummary {
   id: string;
   name: string;
+  kind: WorkspaceKind;
   role: Role;
   isDemo: boolean;
 }
@@ -45,6 +47,11 @@ export interface OrgSummary {
 export interface Workspace {
   id: string;
   name: string;
+  kind: WorkspaceKind;
+  /** What the app is, in a sentence or two (app workspaces). */
+  about: string | null;
+  /** App workspaces: the repository on the Progress page, as owner/name. */
+  githubRepo: string | null;
   slug: string;
   timezone: string;
   weekStartsOn: 0 | 1;
@@ -71,6 +78,8 @@ export interface Me {
   preferences: NotificationPreferences;
   workspaces: OrgSummary[];
   workspace: Workspace | null;
+  /** Owners of the agency workspace can add a workspace for an app. */
+  canCreateWorkspace: boolean;
   pendingInvitations: PendingInvitation[];
   locked: boolean;
   lume: { mode: LumeMode; model: string | null; sonnetModel?: string | null };
@@ -98,6 +107,7 @@ export interface InvitationRow {
 export interface InviteLookup {
   status: 'open' | 'expired' | 'revoked' | 'accepted';
   orgName: string;
+  orgKind: WorkspaceKind;
   email: string;
   role: Role;
   invitedBy: string | null;
@@ -396,7 +406,7 @@ export interface NotificationItem {
 
 // ─── Lume ────────────────────────────────────────────────────────────────
 
-export type RecordType = 'task' | 'event' | 'project' | 'client' | 'profit' | 'note' | 'deal';
+export type RecordType = 'task' | 'event' | 'project' | 'client' | 'profit' | 'note' | 'deal' | 'feature' | 'feedback';
 export interface RecordRef {
   type: RecordType;
   id: string;
@@ -527,7 +537,7 @@ export interface BriefingFacts {
   meetings: EventOccurrence[];
   dueToday: Task[];
   overdue: Task[];
-  deadlines: { type: 'task' | 'project'; id: string; title: string; date: string; href: string }[];
+  deadlines: { type: 'task' | 'project' | 'feature'; id: string; title: string; date: string; href: string }[];
   profit: ProfitSummary | null;
 }
 
@@ -560,4 +570,79 @@ export interface EventSeries {
   createdBy: string | null;
   attendees: { userId: string; response: 'pending' | 'accepted' | 'declined' }[];
   attendeeIds: string[];
+}
+
+// ─── Roadmap & feedback (app workspaces) ─────────────────────────────────
+
+export interface Feature {
+  id: string;
+  title: string;
+  details: string;
+  kind: FeatureKind;
+  stage: FeatureStage;
+  priority: FeaturePriority;
+  ownerId: string | null;
+  targetDate: string | null;
+  shippedAt: string | null;
+  feedbackCount: number;
+  version: number;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A pull request in the app's repository, with the roadmap item it builds. */
+export interface Pull {
+  number: number;
+  title: string;
+  author: string;
+  state: 'open' | 'draft' | 'merged';
+  /** When it was opened, or merged. */
+  at: string;
+  url: string;
+  featureId: string | null;
+  featureTitle: string | null;
+}
+export interface Commit {
+  sha: string;
+  title: string;
+  author: string;
+  at: string;
+  url: string;
+}
+export interface ProgressData {
+  fetchedAt: string;
+  branch: string;
+  /** The newest automated checks on the main branch; null when the key can't read them. */
+  checks: { state: 'passing' | 'failing' | 'running' | 'none'; at: string | null; url: string } | null;
+  open: Pull[];
+  merged: Pull[];
+  commits: Commit[];
+  week: { merged: number; commits: number; more: boolean };
+}
+export interface Progress {
+  /** unset: no repository chosen. no_key: the server has no GitHub key. error: GitHub refused or didn't answer. */
+  status: 'unset' | 'no_key' | 'error' | 'ok';
+  repo: string | null;
+  message: string | null;
+  data: ProgressData | null;
+}
+
+export interface FeatureDetail extends Feature {
+  feedback: Feedback[];
+}
+
+export interface Feedback {
+  id: string;
+  body: string;
+  kind: FeedbackKind;
+  status: FeedbackStatus;
+  clientId: string | null;
+  clientName: string | null;
+  featureId: string | null;
+  featureTitle: string | null;
+  version: number;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
 }

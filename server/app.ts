@@ -22,6 +22,7 @@ import { projects, clients } from './routes/projects.ts';
 import { profit } from './routes/profit.ts';
 import { lume } from './routes/lume.ts';
 import { notes } from './routes/notes.ts';
+import { features, feedback, progress } from './routes/roadmap.ts';
 import { clientCrm, contacts, deals, interactions } from './routes/crm.ts';
 
 /** The web app is served from another origin (e.g. GitHub Pages) and calls this API across origins. */
@@ -58,7 +59,7 @@ if (CROSS_ORIGIN) {
     cors({
       origin: APP_ORIGIN,
       allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Content-Type', 'Authorization', 'X-Lumera-Client', 'X-Lumera-Invitation'],
+      allowHeaders: ['Content-Type', 'Authorization', 'X-Lumera-Client', 'X-Lumera-Invitation', 'X-Lumera-Workspace'],
       exposeHeaders: ['set-auth-token', 'Content-Disposition'],
       maxAge: 7200,
     }),
@@ -121,6 +122,9 @@ member.route('/profit', profit);
 member.route('/lume/connections', connectionRoutes);
 member.route('/lume', lume);
 member.route('/notes', notes);
+member.route('/features', features);
+member.route('/feedback', feedback);
+member.route('/progress', progress);
 app.route('/api', member);
 
 app.all('/api/*', () => {

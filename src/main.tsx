@@ -13,6 +13,10 @@ import './styles/crm.css';
 import './styles/effects.css';
 import { ApiRequestError } from './lib/api.ts';
 import { App } from './App.tsx';
+import { brand } from './lib/workspace.ts';
+
+// Until the first page sets its own title.
+document.title = brand().name;
 
 const queryClient = new QueryClient({
   defaultOptions: {

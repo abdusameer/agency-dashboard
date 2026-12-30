@@ -5,6 +5,13 @@ import { getIcons } from '@iconify/utils';
 
 const solar = JSON.parse(readFileSync(new URL('../node_modules/@iconify-json/solar/icons.json', import.meta.url), 'utf8'));
 const names = [
+  'code-square-linear',
+  'code-square-bold',
+  'routing-2-linear',
+  'routing-2-bold',
+  'chat-square-like-linear',
+  'chat-square-like-bold',
+  'users-group-two-rounded-bold',
   'graph-up-linear',
   'graph-up-bold',
   'add-circle-linear',

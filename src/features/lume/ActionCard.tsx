@@ -12,13 +12,14 @@ import { RecordChip } from './LumeText.tsx';
 import { formatISO } from '../../../shared/dates.ts';
 import { INTERACTION_KINDS, kindLabel } from '../../../shared/crm.ts';
 import type { ActionPayload, LumeAction, ProposedEvent, ProposedTask } from '../../../shared/types.ts';
+import { useWords } from '../shell/me.tsx';
 
 const TITLE: Record<LumeAction['kind'], string> = {
   create_task: 'New task',
   create_tasks: 'Task list',
   update_task: 'Update task',
   create_event: 'New event',
-  log_interaction: 'Add to client log',
+  log_interaction: 'Add to log',
 };
 
 const day = (d?: string | null) => (d ? formatISO(d, { weekday: 'short', month: 'short', day: 'numeric' }) : 'No date');
@@ -26,7 +27,8 @@ const day = (d?: string | null) => (d ? formatISO(d, { weekday: 'short', month: 
 export function ActionCard({ action, onChange }: { action: LumeAction; onChange: (a: LumeAction) => void }) {
   const qc = useQueryClient();
   const members = useMembers().data ?? [];
-  const projects = useProjects().data ?? [];
+  const w = useWords();
+  const projects = useProjects(undefined, !w.app).data ?? [];
   const [busy, setBusy] = useState<'confirm' | 'cancel' | null>(null);
   const [error, setError] = useState<{ message: string; conflict?: boolean } | null>(null);
   const [editing, setEditing] = useState(false);
@@ -130,7 +132,7 @@ export function ActionCard({ action, onChange }: { action: LumeAction; onChange:
                 {kindLabel(p.log.kind)} with {p.log.contactName ? `${p.log.contactName}, ` : ''}
                 {p.log.clientName}
               </p>
-              <p className="action-meta">{p.log.dealTitle ? `Deal: ${p.log.dealTitle}` : 'No deal'}{p.log.followUpOn ? ` · Next follow-up ${day(p.log.followUpOn)}` : ''}</p>
+              <p className="action-meta">{p.log.dealTitle ? `${w.Deal}: ${p.log.dealTitle}` : `No ${w.deal}`}{p.log.followUpOn ? ` · Next follow-up ${day(p.log.followUpOn)}` : ''}</p>
               <p className="log-summary">{p.log.summary}</p>
             </>
           )}
@@ -244,7 +246,8 @@ function EventSummary({ e, names, projectName }: { e: ProposedEvent; names: (ids
 
 function ActionEditor({ payload, onChange }: { payload: ActionPayload; onChange: (p: ActionPayload) => void }) {
   const members = useMembers().data ?? [];
-  const projects = (useProjects().data ?? []).filter((p) => p.status !== 'archived');
+  const w = useWords();
+  const projects = (useProjects(undefined, !w.app).data ?? []).filter((p) => p.status !== 'archived');
   if (payload.kind === 'create_task') {
     const t = payload.task;
     const set = (patch: Partial<ProposedTask>) => onChange({ ...payload, task: { ...t, ...patch } });
@@ -268,7 +271,8 @@ function ActionEditor({ payload, onChange }: { payload: ActionPayload; onChange:
         <Field label="Assignees" htmlFor="ae-people">
           <MemberPicker id="ae-people" label="Assignees" members={members} value={t.assigneeIds ?? []} onChange={(ids) => set({ assigneeIds: ids })} />
         </Field>
-        <Field label="Project" htmlFor="ae-proj">
+        {!w.app && (
+<Field label="Project" htmlFor="ae-proj">
           <select id="ae-proj" className="select" value={t.projectId ?? ''} onChange={(e) => set({ projectId: e.target.value || null })}>
             <option value="">No project</option>
             {projects.map((p) => (
@@ -278,6 +282,7 @@ function ActionEditor({ payload, onChange }: { payload: ActionPayload; onChange:
             ))}
           </select>
         </Field>
+)}
       </div>
     );
   }

@@ -26,6 +26,8 @@
     "test:staff": "node --disable-warning=ExperimentalWarning tests/staff.ts",
     "test:upgrade": "node --disable-warning=ExperimentalWarning tests/upgrade.ts",
     "test:crm": "node --disable-warning=ExperimentalWarning tests/crm-workflow.ts",
+    "test:app": "node --disable-warning=ExperimentalWarning tests/app-workspace.ts",
+    "test:progress": "node --disable-warning=ExperimentalWarning tests/progress.ts",
     "test:lume": "node --disable-warning=ExperimentalWarning tests/lume-models.ts"
   },
   "dependencies": {

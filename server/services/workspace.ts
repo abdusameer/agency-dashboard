@@ -9,6 +9,7 @@ import { sendMail, templates } from '../mail/mailer.ts';
 import { APP_URL, isProd } from '../env.ts';
 import type { InvitationRow, InviteLookup, PendingInvitation } from '../../shared/types.ts';
 import type { Role } from '../../shared/permissions.ts';
+import type { WorkspaceKind } from '../../shared/crm.ts';
 
 const INVITE_DAYS = 7;
 const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
@@ -28,13 +29,16 @@ function slugify(name: string) {
   );
 }
 
-export async function createWorkspace(userId: string, input: { name: string; timezone: string; isDemo?: boolean }) {
+/** Only owners of the agency workspace; an app's co-founder can't add more. */
+export const canCreateWorkspace = (all: { org: { kind: string; isDemo: boolean }; role: string }[]) => all.some((m) => m.role === 'owner' && m.org.kind === 'agency' && !m.org.isDemo);
+
+export async function createWorkspace(userId: string, input: { name: string; timezone: string; isDemo?: boolean; kind?: WorkspaceKind; about?: string | null }) {
   const base = slugify(input.name);
   for (let attempt = 0; attempt < 5; attempt++) {
     const slug = attempt === 0 ? base : `${base}-${randomBytes(2).toString('hex')}`;
     try {
       return await db.transaction(async (tx) => {
-        const [org] = await tx.insert(schema.organizations).values({ name: input.name, slug, timezone: input.timezone, isDemo: input.isDemo ?? false }).returning();
+        const [org] = await tx.insert(schema.organizations).values({ name: input.name, slug, timezone: input.timezone, isDemo: input.isDemo ?? false, kind: input.kind ?? 'agency', about: input.about ?? null }).returning();
         await tx.insert(schema.memberships).values({ orgId: org.id, userId, role: 'owner' });
         await tx.update(schema.profiles).set({ activeOrgId: org.id }).where(eq(schema.profiles.userId, userId));
         await logActivity(tx, { orgId: org.id, actorId: userId, verb: 'created', entityType: 'workspace', entityId: org.id, summary: `created the ${input.name} workspace` });
@@ -123,7 +127,7 @@ export async function revokeInvite(orgId: string, actorId: string, id: string) {
 
 async function inviteByToken(token: string) {
   const [row] = await db
-    .select({ i: schema.invitations, orgName: schema.organizations.name, inviter: schema.user.name })
+    .select({ i: schema.invitations, orgName: schema.organizations.name, orgKind: schema.organizations.kind, inviter: schema.user.name })
     .from(schema.invitations)
     .innerJoin(schema.organizations, eq(schema.organizations.id, schema.invitations.orgId))
     .leftJoin(schema.user, eq(schema.user.id, schema.invitations.invitedBy))
@@ -135,7 +139,7 @@ export async function lookupInvite(token: string): Promise<InviteLookup> {
   const row = await inviteByToken(token);
   if (!row) throw notFound('That invitation');
   const status = row.i.acceptedAt ? 'accepted' : row.i.revokedAt ? 'revoked' : row.i.expiresAt.getTime() < Date.now() ? 'expired' : 'open';
-  return { status, orgName: row.orgName, email: row.i.email, role: row.i.role as Role, invitedBy: row.inviter };
+  return { status, orgName: row.orgName, orgKind: row.orgKind as WorkspaceKind, email: row.i.email, role: row.i.role as Role, invitedBy: row.inviter };
 }
 
 async function acceptInvitation(invitation: typeof schema.invitations.$inferSelect, user: { id: string; email: string; name: string }, viaLink: boolean) {

@@ -2,11 +2,12 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Icon, type IconName } from '../../lib/icons.tsx';
-import { useClients, useDeals } from '../../lib/queries.ts';
+import { useClients, useDeals, useFeatures } from '../../lib/queries.ts';
 import { stageLabel } from '../../../shared/crm.ts';
 import { dealValue } from '../crm/crmUi.tsx';
 import { useUI } from './ui.tsx';
-import { can, tzOf, useMeData } from './me.tsx';
+import { can, tzOf, useMeData, useWords } from './me.tsx';
+import { featureStageLabel } from '../../../shared/roadmap.ts';
 import { todayIn } from '../../../shared/dates.ts';
 
 export interface PaletteNav {
@@ -17,7 +18,7 @@ export interface PaletteNav {
 
 interface Item {
   id: string;
-  group: 'Go to' | 'Create' | 'Deals' | 'Clients';
+  group: string;
   label: string;
   hint?: string;
   icon: IconName;
@@ -87,6 +88,8 @@ function PaletteBody({
   const deals = useDeals({}).data ?? [];
   const clients = useClients().data ?? [];
   const today = todayIn(tzOf(me));
+  const w = useWords();
+  const features = useFeatures(w.app).data;
 
   const all = useMemo<Item[]>(() => {
     const go = (fn: () => void) => () => {
@@ -96,24 +99,30 @@ function PaletteBody({
     const items: Item[] = [
       ...nav.map((n) => ({ id: `nav-${n.to}`, group: 'Go to' as const, label: n.label, icon: n.icon, run: go(() => navigate(n.to)) })),
       { id: 'nav-settings', group: 'Go to', label: 'Settings', icon: 'settings', run: go(() => navigate('/app/settings')) },
-      { id: 'new-deal', group: 'Create', label: 'New deal', icon: 'pipeline', run: go(() => ui.openDealEditor()) },
+      { id: 'new-deal', group: 'Create', label: `New ${w.deal}`, icon: 'pipeline', run: go(() => ui.openDealEditor()) },
       { id: 'new-task', group: 'Create', label: 'New task', icon: 'tasks', run: go(() => ui.openNewTask({ assigneeIds: [me.user.id], dueDate: today })) },
       { id: 'new-event', group: 'Create', label: 'New event', icon: 'calendarAdd', run: go(() => ui.openNewEvent({ date: today })) },
       { id: 'new-note', group: 'Create', label: 'New note', icon: 'notes', run: go(() => ui.openNote()) },
-      { id: 'new-project', group: 'Create', label: 'New project', icon: 'projects', run: go(() => ui.openProjectEditor()) },
-      ...(can(me, 'finance.record') ? [{ id: 'new-profit', group: 'Create' as const, label: 'Record profit', icon: 'profit' as IconName, run: go(() => ui.openProfitEditor()) }] : []),
+      ...(w.app
+        ? [
+            { id: 'new-feature', group: 'Create', label: 'New roadmap item', icon: 'roadmap' as IconName, run: go(() => ui.openNewFeature()) },
+            { id: 'new-feedback', group: 'Create', label: 'New feedback', icon: 'feedback' as IconName, run: go(() => ui.openFeedback(null)) },
+          ]
+        : [{ id: 'new-project', group: 'Create', label: 'New project', icon: 'projects' as IconName, run: go(() => ui.openProjectEditor()) }]),
+      ...(!w.app && can(me, 'finance.record') ? [{ id: 'new-profit', group: 'Create' as const, label: 'Record profit', icon: 'profit' as IconName, run: go(() => ui.openProfitEditor()) }] : []),
       ...deals.map((d) => ({
         id: `deal-${d.id}`,
-        group: 'Deals' as const,
+        group: w.Deals,
         label: `${d.title} · ${d.clientName}`,
-        hint: `${stageLabel(d.stage)} · ${dealValue(d, '')}`,
+        hint: `${stageLabel(d.stage, w.kind)}${d.valueCents === null ? '' : ` · ${dealValue(d)}`}`,
         icon: 'dollar' as IconName,
         run: go(() => ui.openDeal(d.id)),
       })),
-      ...clients.map((c) => ({ id: `client-${c.id}`, group: 'Clients' as const, label: c.name, icon: 'clients' as IconName, run: go(() => navigate(`/app/clients/${c.id}`)) })),
+      ...clients.map((c) => ({ id: `client-${c.id}`, group: w.Clients, label: c.name, icon: 'clients' as IconName, run: go(() => navigate(`/app/clients/${c.id}`)) })),
+      ...(features ?? []).map((f) => ({ id: `feature-${f.id}`, group: 'Roadmap', label: f.title, hint: featureStageLabel(f.stage), icon: 'roadmap' as IconName, run: go(() => ui.openFeature(f.id)) })),
     ];
     return items;
-  }, [nav, deals, clients, me, ui, navigate, onClose, today]);
+  }, [nav, deals, clients, features, w.kind, me, ui, navigate, onClose, today]);
 
   const results = useMemo(() => {
     const q = norm(query.trim());
@@ -141,8 +150,8 @@ function PaletteBody({
           aria-expanded="true"
           aria-controls={listId}
           aria-activedescendant={pick ? `${listId}-${index}` : undefined}
-          aria-label="Search pages, deals and clients"
-          placeholder="Search pages, deals and clients…"
+          aria-label={`Search pages, ${w.deals} and ${w.clients}`}
+          placeholder={`Search pages, ${w.deals} and ${w.clients}…`}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);

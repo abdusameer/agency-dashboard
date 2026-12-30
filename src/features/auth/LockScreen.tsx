@@ -3,10 +3,11 @@ import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { PinInput } from '../../components/PinInput.tsx';
 import { Avatar, Button, Notice } from '../../components/ui.tsx';
-import { LumeraLogo } from '../../components/LumeraLogo.tsx';
+import { BrandMark } from '../../components/BrandMark.tsx';
 import { api, ApiRequestError } from '../../lib/api.ts';
 import { authClient } from '../../lib/auth.ts';
 import type { Me } from '../../../shared/types.ts';
+import { brand, setPageTitle } from '../../lib/workspace.ts';
 
 /** Quick unlock with the optional PIN. The PIN never signs anyone in on its own. */
 export function LockScreen({ me }: { me: Me }) {
@@ -17,7 +18,7 @@ export function LockScreen({ me }: { me: Me }) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    document.title = 'Locked · Lumera Creative';
+    setPageTitle('Locked');
   }, []);
 
   const unlock = async (value: string) => {
@@ -53,7 +54,7 @@ export function LockScreen({ me }: { me: Me }) {
   return (
     <main className="lock" id="main">
       <form className="lock-card" onSubmit={submit}>
-        <LumeraLogo size={44} />
+        <BrandMark brand={brand()} size={44} />
         <Avatar member={{ id: me.user.id, name: me.user.name, avatarUrl: me.user.avatarUrl }} size={56} />
         <h1 className="lock-title">Workspace locked</h1>
         <p className="lock-sub">Enter your PIN to continue as {me.user.name.split(' ')[0]}.</p>

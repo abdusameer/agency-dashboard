@@ -12,13 +12,14 @@ import { skipMotion } from '../../lib/motion.ts';
 import { api, errorMessage } from '../../lib/api.ts';
 import { invalidateCrm, keys, useDeals, usePipelineSummary } from '../../lib/queries.ts';
 import { useUI } from '../shell/ui.tsx';
-import { tzOf, useMeData } from '../shell/me.tsx';
+import { tzOf, useMeData, useWords } from '../shell/me.tsx';
 import { QUIET_DAYS, daysQuiet, dealValue, followUpInfo, followUpPrompt, quietTone } from './crmUi.tsx';
-import { DEAL_STAGES, isClosedStage, serviceLabel, stageLabel } from '../../../shared/crm.ts';
+import { dealStages, isClosedStage, serviceLabel, stageLabel } from '../../../shared/crm.ts';
 import { addDays, dateInZone, formatISO, todayIn } from '../../../shared/dates.ts';
 import { formatCents } from '../../../shared/money.ts';
 import type { Deal, DealStage } from '../../../shared/types.ts';
 import { HoldBadge } from '../clients/hold.tsx';
+import { setPageTitle } from '../../lib/workspace.ts';
 
 type View = 'board' | 'followups';
 const CLOSED_DAYS = 30;
@@ -35,7 +36,7 @@ export function PipelinePage() {
   const summary = usePipelineSummary();
 
   useEffect(() => {
-    document.title = 'Pipeline · Lumera Creative';
+    setPageTitle('Pipeline');
   }, []);
 
   const set = (key: string, value: string | null) =>
@@ -51,24 +52,32 @@ export function PipelinePage() {
 
   const deals = q.data ?? [];
   const s = summary.data;
+  const w = useWords();
+  const paying = deals.filter((d) => d.stage === 'won').length;
   const quiet = deals.filter((d) => !isClosedStage(d.stage) && !d.clientOnHold && daysQuiet(d, today, tz) >= QUIET_DAYS).length;
 
   return (
     <div className="page">
       <header className="page-header">
         <div className="page-header-text">
-          <p className="mono-label">Sales</p>
+          <p className="mono-label">{w.app ? 'From interested to paying' : 'Sales'}</p>
           <h1 className="page-title">Pipeline</h1>
           {s && (
             <p className="page-subtitle">
-              <span className="mono-num">{formatCents(s.openOneTimeCents)}</span> open across {s.openCount} deal{s.openCount === 1 ? '' : 's'}
+              {w.app ? (
+                `${s.openCount} open ${s.openCount === 1 ? w.deal : w.deals}`
+              ) : (
+                <>
+                  <span className="mono-num">{formatCents(s.openOneTimeCents)}</span> open across {s.openCount} deal{s.openCount === 1 ? '' : 's'}
+                </>
+              )}
               {quiet > 0 && <span className="pipe-quiet-note"> · {quiet} going quiet</span>}
             </p>
           )}
         </div>
         <div className="page-actions">
           <Segmented
-            label="Whose deals"
+            label={`Whose ${w.deals}`}
             size="sm"
             value={mine ? 'me' : 'all'}
             options={[
@@ -78,12 +87,27 @@ export function PipelinePage() {
             onChange={(v) => set('owner', v === 'me' ? 'me' : null)}
           />
           <Button variant="primary" icon="plus" onClick={() => ui.openDealEditor()}>
-            New deal
+            New {w.deal}
           </Button>
         </div>
       </header>
 
       <section className="pipe-stats" aria-label="Pipeline totals">
+        {w.app ? (
+          <>
+            <div className="pipe-stat">
+              <span className="mono-label">In conversation</span>
+              <strong className="mono-num">{s ? s.openCount : '—'}</strong>
+              <span className="muted-sm">Interested through active</span>
+            </div>
+            <div className="pipe-stat">
+              <span className="mono-label">Paying</span>
+              <strong className="mono-num">{q.data ? paying : '—'}</strong>
+              <span className="muted-sm">{s ? `${s.wonThisMonthCount} new this month` : ' '}</span>
+            </div>
+          </>
+        ) : (
+          <>
         <div className="pipe-stat">
           <span className="mono-label">Open pipeline</span>
           <strong className="mono-num">{s ? formatCents(s.openOneTimeCents) : '—'}</strong>
@@ -96,6 +120,8 @@ export function PipelinePage() {
           <strong className="mono-num">{s ? formatCents(s.wonThisMonthOneTimeCents) : '—'}</strong>
           <span className="muted-sm">{s ? `${s.wonThisMonthMonthlyCents ? `+ ${formatCents(s.wonThisMonthMonthlyCents)}/mo · ` : ''}${s.wonThisMonthCount} deal${s.wonThisMonthCount === 1 ? '' : 's'}` : ' '}</span>
         </div>
+          </>
+        )}
         <button type="button" className={`pipe-stat pipe-stat-btn ${s?.followUpsDue ? 'is-due' : ''}`} onClick={() => set('view', 'followups')}>
           <span className="mono-label">Follow-ups due</span>
           <strong className="mono-num">{s ? s.followUpsDue : '—'}</strong>
@@ -121,8 +147,10 @@ export function PipelinePage() {
         <Skeleton h={240} />
       ) : deals.length === 0 ? (
         <div className="card">
-          <EmptyState icon="dollar" title={mine ? 'No deals of yours yet' : 'No deals yet'} action={<Button variant="secondary" icon="plus" onClick={() => ui.openDealEditor()}>Add your first lead</Button>}>
-            Every lead becomes a deal: a free audit request, a referral, or someone you reached out to. Move it along as you talk to them.
+          <EmptyState icon="pipeline" title={mine ? `No ${w.deals} of yours yet` : `No ${w.deals} yet`} action={<Button variant="secondary" icon="plus" onClick={() => ui.openDealEditor()}>Add your first lead</Button>}>
+            {w.app
+              ? 'Add everyone who’s interested in the app: testers, trainers, gyms, investors. Move them along as you talk to them.'
+              : 'Every lead becomes a deal: a free audit request, a referral, or someone you reached out to. Move it along as you talk to them.'}
           </EmptyState>
         </div>
       ) : view === 'board' ? (
@@ -141,7 +169,8 @@ function DealBoard({ deals, today, tz }: { deals: Deal[]; today: string; tz: str
   const cutoff = addDays(today, -CLOSED_DAYS);
   const [dragging, setDragging] = useState<Deal | null>(null);
   const [burst, setBurst] = useState(0);
-  const columns = DEAL_STAGES.map((s) => ({ ...s, deals: deals.filter((d) => d.stage === s.value && (!isClosedStage(s.value) || (d.closedAt ?? '').slice(0, 10) >= cutoff)) }));
+  const w = useWords();
+  const columns = dealStages(w.kind).map((s) => ({ ...s, deals: deals.filter((d) => d.stage === s.value && (!isClosedStage(s.value) || (d.closedAt ?? '').slice(0, 10) >= cutoff)) }));
   const oneTime = (ds: Deal[]) => ds.filter((d) => d.billing === 'one_time').reduce((n, d) => n + (d.valueCents ?? 0), 0);
   const boardTotal = Math.max(columns.filter((c) => c.value !== 'lost').reduce((n, c) => n + oneTime(c.deals), 0), 1);
 
@@ -151,7 +180,7 @@ function DealBoard({ deals, today, tz }: { deals: Deal[]; today: string; tz: str
     try {
       await api.patch(`/deals/${deal.id}`, { version: deal.version, changes: { stage } });
       if (stage === 'won' && !skipMotion()) setBurst((n) => n + 1);
-      toast({ tone: stage === 'won' ? 'success' : 'info', message: stage === 'won' ? `Won ${deal.title}${deal.valueCents !== null ? ` · ${dealValue(deal)}` : ''}` : `${deal.title} → ${stageLabel(stage)}` });
+      toast({ tone: stage === 'won' ? 'success' : 'info', message: stage === 'won' && !w.app ? `Won ${deal.title}${deal.valueCents !== null ? ` · ${dealValue(deal)}` : ''}` : `${deal.title} → ${stageLabel(stage, w.kind)}` });
     } catch (err) {
       toast({ tone: 'error', message: errorMessage(err) });
     } finally {
@@ -191,16 +220,17 @@ function DealBoard({ deals, today, tz }: { deals: Deal[]; today: string; tz: str
 function StageColumn({ stage, label, deals, today, tz, share, onMove }: { stage: DealStage; label: string; deals: Deal[]; today: string; tz: string; share: number; onMove: (d: Deal, s: DealStage) => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: stage });
   const ui = useUI();
+  const w = useWords();
   const oneTime = deals.filter((d) => d.billing === 'one_time').reduce((n, d) => n + (d.valueCents ?? 0), 0);
   const monthly = deals.filter((d) => d.billing === 'monthly').reduce((n, d) => n + (d.valueCents ?? 0), 0);
   return (
-    <section ref={setNodeRef} className={`board-col pipe-col st-${stage} ${isOver ? 'is-over' : ''}`} aria-label={`${label}, ${deals.length} deals`}>
+    <section ref={setNodeRef} className={`board-col pipe-col st-${stage} ${isOver ? 'is-over' : ''}`} aria-label={`${label}, ${deals.length} ${w.deals}`}>
       <header className="board-col-head">
         <span className={`stage-dot st-${stage}`} />
         {label}
         <span className="muted-sm">{deals.length}</span>
         {!isClosedStage(stage) && (
-          <button type="button" className="icon-btn icon-btn-sm icon-btn-ghost board-add" aria-label={`Add deal to ${label}`} onClick={() => ui.openDealEditor(null, { stage })}>
+          <button type="button" className="icon-btn icon-btn-sm icon-btn-ghost board-add" aria-label={`Add ${w.deal} to ${label}`} onClick={() => ui.openDealEditor(null, { stage })}>
             <Icon name="plus" size={15} />
           </button>
         )}
@@ -221,7 +251,7 @@ function StageColumn({ stage, label, deals, today, tz, share, onMove }: { stage:
         {deals.map((d) => (
           <DealCard key={d.id} deal={d} today={today} tz={tz} onMove={onMove} />
         ))}
-        {deals.length === 0 && <p className="board-empty">{isClosedStage(stage) ? `None in the last ${CLOSED_DAYS} days` : 'Drop deals here'}</p>}
+        {deals.length === 0 && <p className="board-empty">{isClosedStage(stage) ? `None in the last ${CLOSED_DAYS} days` : `Drop ${w.deals} here`}</p>}
         <p className="pipe-drop-hint" aria-hidden="true">
           <Icon name="send" size={14} className="pipe-drop-icon" /> Drop to move here
         </p>
@@ -232,6 +262,7 @@ function StageColumn({ stage, label, deals, today, tz, share, onMove }: { stage:
 
 function DealCard({ deal, today, tz, onMove }: { deal: Deal; today: string; tz: string; onMove: (d: Deal, s: DealStage) => void }) {
   const ui = useUI();
+  const w = useWords();
   const lookup = useMemberLookup();
   const owner = lookup(deal.ownerId);
   // The overlay follows the pointer; the card itself stays put as a ghost.
@@ -249,7 +280,7 @@ function DealCard({ deal, today, tz, onMove }: { deal: Deal; today: string; tz: 
       className={`board-card deal-card ${isDragging ? 'is-ghost' : ''} ${fu.tone === 'overdue' ? 'is-overdue' : ''} ${wonToday ? 'is-won-today' : ''} ${deal.clientOnHold ? 'is-on-hold' : ''}`}
       {...attributes}
       {...listeners}
-      aria-roledescription="Draggable deal"
+      aria-roledescription={`Draggable ${w.deal}`}
     >
       <div className="board-card-top">
         <button type="button" className="board-card-title" onClick={() => ui.openDeal(deal.id)} onPointerDown={(e) => e.stopPropagation()}>
@@ -258,7 +289,7 @@ function DealCard({ deal, today, tz, onMove }: { deal: Deal; today: string; tz: 
         <span onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
           <Menu
             label={`Move ${deal.title}`}
-            items={DEAL_STAGES.filter((s) => s.value !== deal.stage).map((s) => ({ label: `Move to ${s.label}`, icon: 'arrowRight' as const, onSelect: () => onMove(deal, s.value) }))}
+            items={dealStages(w.kind).filter((s) => s.value !== deal.stage).map((s) => ({ label: `Move to ${s.label}`, icon: 'arrowRight' as const, onSelect: () => onMove(deal, s.value) }))}
           />
         </span>
       </div>
@@ -266,7 +297,7 @@ function DealCard({ deal, today, tz, onMove }: { deal: Deal; today: string; tz: 
         {deal.clientName} · {serviceLabel(deal.service)}
       </p>
       <div className="board-card-meta">
-        <span className="deal-card-value mono-num">{dealValue(deal, '—')}</span>
+        {w.app && deal.valueCents === null ? <span /> : <span className="deal-card-value mono-num">{dealValue(deal, '—')}</span>}
         {owner && <Avatar member={owner} size={20} />}
       </div>
       {deal.clientOnHold && <HoldBadge title={`${deal.clientName} put the work on hold`} />}
@@ -279,12 +310,12 @@ function DealCard({ deal, today, tz, onMove }: { deal: Deal; today: string; tz: 
       )}
       {fu.tone === 'overdue' && (
         <span onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-          <Button size="sm" variant="ghost" className="btn-lume deal-card-lume" leading={<LumeMark size={14} />} onClick={() => ui.openLume(followUpPrompt(deal))}>
-            Draft follow-up with Lume
+          <Button size="sm" variant="ghost" className="btn-lume deal-card-lume" leading={<LumeMark size={14} />} onClick={() => ui.openLume(followUpPrompt(deal, w.kind))}>
+            {w.app ? 'Draft with Lume' : 'Draft follow-up with Lume'}
           </Button>
         </span>
       )}
-      {wonToday && !deal.projectId && (
+      {!w.app && wonToday && !deal.projectId && (
         <span onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
           <Button size="sm" variant="secondary" className="deal-card-start" icon="projects" onClick={() => ui.openProjectEditor(null, { name: deal.title, clientId: deal.clientId, dealId: deal.id })}>
             Start project
@@ -296,6 +327,7 @@ function DealCard({ deal, today, tz, onMove }: { deal: Deal; today: string; tz: 
 }
 
 function FollowUps({ deals, today }: { deals: Deal[]; today: string }) {
+  const w = useWords();
   const ui = useUI();
   const lookup = useMemberLookup();
   const weekEnd = addDays(today, 7);
@@ -315,8 +347,8 @@ function FollowUps({ deals, today }: { deals: Deal[]; today: string }) {
   if (groups.length === 0)
     return (
       <div className="card">
-        <EmptyState icon="check" title="No open deals">
-          Won and lost deals don’t need follow-ups.
+        <EmptyState icon="check" title={`No open ${w.deals}`}>
+          {w.app ? 'Paying people and “not now” don’t need follow-ups.' : 'Won and lost deals don’t need follow-ups.'}
         </EmptyState>
       </div>
     );
@@ -340,7 +372,7 @@ function FollowUps({ deals, today }: { deals: Deal[]; today: string }) {
                       <span className="fu-title">{d.title}</span>
                       <span className="muted-sm">
                         {d.clientName}
-                        {d.contactName && ` · ${d.contactName}`} · {stageLabel(d.stage)}
+                        {d.contactName && ` · ${d.contactName}`} · {stageLabel(d.stage, w.kind)}
                       </span>
                       {d.nextStep && <span className="fu-next">Next: {d.nextStep}</span>}
                     </span>

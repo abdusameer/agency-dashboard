@@ -7,7 +7,7 @@ import { ApiError, forbidden, notFound } from '../http.ts';
 import { logActivity } from './activity.ts';
 import { assertMembers } from './members.ts';
 import { publish } from '../realtime.ts';
-import { OPEN_STAGES, isClosedStage, stageLabel } from '../../shared/crm.ts';
+import { OPEN_STAGES, dealServices, dealSources, defaultService, isClosedStage, stageLabel, wordsFor } from '../../shared/crm.ts';
 import type { Actor } from './tasks.ts';
 import type { Contact, Deal, DealBilling, DealService, DealSource, DealStage, Interaction, InteractionKind, PipelineSummary } from '../../shared/types.ts';
 
@@ -235,7 +235,8 @@ export interface DealInput {
   title: string;
   clientId?: string;
   contactId?: string | null;
-  service: DealService;
+  /** Defaults to the first choice for this kind of workspace. */
+  service?: DealService;
   stage: DealStage;
   valueCents?: number | null;
   billing: DealBilling;
@@ -251,6 +252,12 @@ export interface DealInput {
   idempotencyKey?: string;
 }
 
+/** The agency and app workspaces each have their own services and sources. */
+function assertVocabulary(actor: Actor, input: { service?: DealService; source?: DealSource }) {
+  if (input.service && !dealServices(actor.kind).some((s) => s.value === input.service)) throw invalid('service', 'Choose one of the listed options.');
+  if (input.source && !dealSources(actor.kind).some((s) => s.value === input.source)) throw invalid('source', 'Choose one of the listed sources.');
+}
+
 /** Winning a deal makes the client an active client. */
 async function markClientActive(tx: Tx, clientId: string) {
   await tx
@@ -260,6 +267,8 @@ async function markClientActive(tx: Tx, clientId: string) {
 }
 
 export async function createDeal(actor: Actor, input: DealInput): Promise<{ deal: Deal; duplicate: boolean }> {
+  assertVocabulary(actor, input);
+  const w = wordsFor(actor.kind);
   if (input.idempotencyKey) {
     const [existing] = await db.select({ id: D.id }).from(D).where(and(eq(D.orgId, actor.orgId), eq(D.idempotencyKey, input.idempotencyKey)));
     if (existing) return { deal: await getDeal(actor.orgId, existing.id), duplicate: true };
@@ -273,7 +282,7 @@ export async function createDeal(actor: Actor, input: DealInput): Promise<{ deal
         const [c] = await tx.insert(C).values({ orgId: actor.orgId, name: input.newClientName, status: 'lead', createdBy: actor.userId }).returning({ id: C.id, name: C.name });
         clientId = c.id;
         clientName = c.name;
-        await logActivity(tx, { orgId: actor.orgId, actorId: actor.userId, verb: 'created', entityType: 'client', entityId: c.id, summary: `added lead ${c.name}` });
+        await logActivity(tx, { orgId: actor.orgId, actorId: actor.userId, verb: 'created', entityType: 'client', entityId: c.id, summary: actor.kind === 'app' ? `added ${c.name}` : `added lead ${c.name}` });
       } else {
         clientName = (await assertClientIn(tx, actor.orgId, clientId!)).name;
         await assertContactOf(tx, actor.orgId, clientId!, contactId);
@@ -291,7 +300,7 @@ export async function createDeal(actor: Actor, input: DealInput): Promise<{ deal
           clientId: clientId!,
           contactId,
           title: input.title,
-          service: input.service,
+          service: input.service ?? defaultService(actor.kind),
           stage: input.stage,
           valueCents: input.valueCents ?? null,
           billing: input.billing,
@@ -307,11 +316,11 @@ export async function createDeal(actor: Actor, input: DealInput): Promise<{ deal
         })
         .returning({ id: D.id });
       if (input.stage === 'won') await markClientActive(tx, clientId!);
-      await logActivity(tx, { orgId: actor.orgId, actorId: actor.userId, verb: 'created', entityType: 'deal', entityId: d.id, summary: `added deal ${input.title} for ${clientName}` });
+      await logActivity(tx, { orgId: actor.orgId, actorId: actor.userId, verb: 'created', entityType: 'deal', entityId: d.id, summary: `added ${w.deal} ${input.title} for ${clientName}` });
       return d.id;
     })
     .catch((err) => {
-      if (isUniqueViolation(err, 'client_org_name_uq')) throw invalid('newClientName', 'A client with that name already exists. Choose it from the list instead.');
+      if (isUniqueViolation(err, 'client_org_name_uq')) throw invalid('newClientName', `${actor.kind === 'app' ? 'Someone' : 'A client'} with that name already exists. Choose ${actor.kind === 'app' ? 'them' : 'it'} from the list instead.`);
       if (input.idempotencyKey && isUniqueViolation(err, 'deal_idempotency_uq')) return null;
       throw err;
     });
@@ -326,6 +335,8 @@ export async function createDeal(actor: Actor, input: DealInput): Promise<{ deal
 export type DealChanges = Partial<Pick<DealInput, 'title' | 'contactId' | 'service' | 'stage' | 'valueCents' | 'billing' | 'source' | 'ownerId' | 'nextStep' | 'followUpOn' | 'lostReason'>>;
 
 export async function updateDeal(actor: Actor, id: string, version: number, changes: DealChanges): Promise<Deal> {
+  assertVocabulary(actor, changes);
+  const w = wordsFor(actor.kind);
   await db.transaction(async (tx) => {
     const [current] = await tx
       .select({ d: D, clientName: C.name })
@@ -335,7 +346,7 @@ export async function updateDeal(actor: Actor, id: string, version: number, chan
       .for('update', { of: D });
     if (!current) throw notFound('That deal');
     const cur = current.d;
-    if (cur.version !== version) throw new ApiError(409, 'conflict', 'A teammate changed this deal while you were editing. Reload to see their change.');
+    if (cur.version !== version) throw new ApiError(409, 'conflict', `A teammate changed this ${w.deal} while you were editing. Reload to see their change.`);
     if (changes.contactId !== undefined) await assertContactOf(tx, actor.orgId, cur.clientId, changes.contactId);
     if (changes.ownerId) await assertMembers(tx, actor.orgId, [changes.ownerId], 'ownerId');
     const set: Partial<typeof D.$inferInsert> = { version: cur.version + 1, updatedBy: actor.userId, updatedAt: new Date() };
@@ -348,12 +359,14 @@ export async function updateDeal(actor: Actor, id: string, version: number, chan
     if (stageChanged && nextStage === 'won') await markClientActive(tx, cur.clientId);
     const title = changes.title ?? cur.title;
     const summary = !stageChanged
-      ? `updated deal ${title}`
+      ? `updated ${w.deal} ${title}`
       : nextStage === 'won'
-        ? `won ${title} with ${current.clientName}`
-        : nextStage === 'lost'
+        ? actor.kind === 'app'
+          ? `moved ${title} to ${stageLabel('won', actor.kind)}`
+          : `won ${title} with ${current.clientName}`
+        : nextStage === 'lost' && actor.kind !== 'app'
           ? `marked ${title} lost`
-          : `moved ${title} to ${stageLabel(nextStage)}`;
+          : `moved ${title} to ${stageLabel(nextStage, actor.kind)}`;
     await logActivity(tx, { orgId: actor.orgId, actorId: actor.userId, verb: 'updated', entityType: 'deal', entityId: id, summary });
   });
   publish(actor.orgId, { topics: ['deals', 'clients', 'activity'], actorId: actor.userId });
@@ -365,7 +378,7 @@ export async function deleteDeal(actor: Actor, id: string) {
   if (!row) throw notFound('That deal');
   await db.transaction(async (tx) => {
     await tx.delete(D).where(eq(D.id, id));
-    await logActivity(tx, { orgId: actor.orgId, actorId: actor.userId, verb: 'deleted', entityType: 'deal', entityId: id, summary: `deleted deal ${row.title}` });
+    await logActivity(tx, { orgId: actor.orgId, actorId: actor.userId, verb: 'deleted', entityType: 'deal', entityId: id, summary: `deleted ${wordsFor(actor.kind).deal} ${row.title}` });
   });
   publish(actor.orgId, { topics: ['deals', 'clients', 'activity'], actorId: actor.userId });
 }
@@ -448,10 +461,10 @@ export async function createInteraction(actor: Actor, input: InteractionInput): 
     await assertContactOf(tx, actor.orgId, input.clientId, input.contactId);
     if (input.dealId) {
       const [d] = await tx.select({ id: D.id, version: D.version }).from(D).where(and(eq(D.orgId, actor.orgId), eq(D.clientId, input.clientId), eq(D.id, input.dealId)));
-      if (!d) throw invalid('dealId', 'Choose a deal with this client.');
+      if (!d) throw invalid('dealId', `Choose a ${wordsFor(actor.kind).deal} with this ${wordsFor(actor.kind).client}.`);
       if (input.followUpOn !== undefined)
         await tx.update(D).set({ followUpOn: input.followUpOn, version: d.version + 1, updatedBy: actor.userId, updatedAt: new Date() }).where(eq(D.id, d.id));
-    } else if (input.followUpOn) throw invalid('followUpOn', 'Pick a deal to set its next follow-up.');
+    } else if (input.followUpOn) throw invalid('followUpOn', `Pick a ${wordsFor(actor.kind).deal} to set its next follow-up.`);
     const occurredAt = input.occurredAt ? new Date(input.occurredAt) : new Date();
     if (occurredAt.getTime() > Date.now() + 5 * 60_000) throw invalid('occurredAt', 'Log things that already happened. Use the calendar for what’s coming up.');
     const [r] = await tx

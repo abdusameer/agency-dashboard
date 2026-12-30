@@ -9,16 +9,17 @@ import { api, ApiRequestError, errorMessage } from '../../lib/api.ts';
 import { newKey } from '../../lib/format.ts';
 import { invalidateCrm, useClientDetail, useClients, useMembers } from '../../lib/queries.ts';
 import { useUI, type DealDefaults } from '../shell/ui.tsx';
-import { useMeData } from '../shell/me.tsx';
-import { DEAL_SERVICES, DEAL_SOURCES, DEAL_STAGES } from '../../../shared/crm.ts';
+import { useMeData, useWords } from '../shell/me.tsx';
+import { dealServices, dealSources, dealStages, defaultService } from '../../../shared/crm.ts';
 import { centsToInput, parseMoneyToCents } from '../../../shared/money.ts';
 import type { Deal, DealBilling, DealService, DealSource, DealStage } from '../../../shared/types.ts';
 
 export function DealEditor() {
   const ui = useUI();
   const ed = ui.dealEditor;
+  const w = useWords();
   return (
-    <Dialog open={Boolean(ed)} onClose={ui.closeDealEditor} title={ed?.deal ? 'Edit deal' : 'New deal'} size="md">
+    <Dialog open={Boolean(ed)} onClose={ui.closeDealEditor} title={`${ed?.deal ? 'Edit' : 'New'} ${w.deal}`} size="md">
       {ed && <DealForm key={ed.deal?.id ?? 'new'} deal={ed.deal} defaults={ed.defaults} />}
     </Dialog>
   );
@@ -27,6 +28,7 @@ export function DealEditor() {
 function DealForm({ deal, defaults }: { deal: Deal | null; defaults: DealDefaults }) {
   const ui = useUI();
   const me = useMeData();
+  const w = useWords();
   const qc = useQueryClient();
   const toast = useToast();
   const clients = (useClients().data ?? []).filter((c) => !c.archived || c.id === deal?.clientId);
@@ -42,7 +44,7 @@ function DealForm({ deal, defaults }: { deal: Deal | null; defaults: DealDefault
     newContactEmail: '',
     newContactPhone: '',
     contactId: deal?.contactId ?? '',
-    service: deal?.service ?? ('website' as DealService),
+    service: deal?.service ?? (defaultService(w.kind) as DealService),
     stage: deal?.stage ?? defaults.stage ?? ('new' as DealStage),
     value: deal?.valueCents != null ? centsToInput(deal.valueCents) : '',
     billing: deal?.billing ?? ('one_time' as DealBilling),
@@ -61,9 +63,9 @@ function DealForm({ deal, defaults }: { deal: Deal | null; defaults: DealDefault
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const errs: Record<string, string> = {};
-    if (!f.title.trim()) errs.title = 'Name the deal, for example “New website”.';
-    if (!deal && !clientChoice) errs.clientId = 'Choose a client, or add a new lead.';
-    if (clientChoice === '__new' && !f.newClientName.trim()) errs.newClientName = 'Enter the business name.';
+    if (!f.title.trim()) errs.title = w.app ? 'Say what this is about, for example “Beta tester”.' : 'Name the deal, for example “New website”.';
+    if (!deal && !clientChoice) errs.clientId = `Choose a ${w.client}, or add someone new.`;
+    if (clientChoice === '__new' && !f.newClientName.trim()) errs.newClientName = w.app ? 'Enter their name.' : 'Enter the business name.';
     const valueCents = f.value.trim() ? parseMoneyToCents(f.value) : null;
     if (f.value.trim() && valueCents === null) errs.value = 'Enter an amount like 1500 or 99.50.';
     setErrors(errs);
@@ -85,7 +87,7 @@ function DealForm({ deal, defaults }: { deal: Deal | null; defaults: DealDefault
     try {
       if (deal) {
         await api.patch(`/deals/${deal.id}`, { version: deal.version, changes: { ...common, contactId: f.contactId || null } });
-        toast({ tone: 'success', message: 'Deal saved' });
+        toast({ tone: 'success', message: `${w.Deal} saved` });
       } else {
         const body =
           clientChoice === '__new'
@@ -108,19 +110,19 @@ function DealForm({ deal, defaults }: { deal: Deal | null; defaults: DealDefault
 
   return (
     <form className="form-grid" onSubmit={submit} noValidate>
-      <Field label="Deal" htmlFor="dl-title" error={errors.title} hint="What they’d be buying, e.g. “Website redesign” or “Receptionist plan”.">
+      <Field label={w.app ? 'What’s this about?' : 'Deal'} htmlFor="dl-title" error={errors.title} hint={w.app ? 'e.g. “Beta tester”, “Gym partnership” or “Seed round”.' : 'What they’d be buying, e.g. “Website redesign” or “Receptionist plan”.'}>
         <input id="dl-title" className="input" value={f.title} onChange={up('title')} maxLength={160} data-autofocus />
       </Field>
 
       {deal ? (
-        <Field label="Client" htmlFor="dl-client-ro">
+        <Field label={w.Client} htmlFor="dl-client-ro">
           <input id="dl-client-ro" className="input" value={deal.clientName} readOnly />
         </Field>
       ) : (
-        <Field label="Client" htmlFor="dl-client" error={errors.clientId}>
+        <Field label={w.Client} htmlFor="dl-client" error={errors.clientId}>
           <select id="dl-client" className="select" value={clientChoice} onChange={(e) => setClientChoice(e.target.value)}>
-            <option value="">Choose a client…</option>
-            <option value="__new">+ New lead</option>
+            <option value="">Choose a {w.client}…</option>
+            <option value="__new">{w.app ? '+ Someone new' : '+ New lead'}</option>
             {clients.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -133,12 +135,12 @@ function DealForm({ deal, defaults }: { deal: Deal | null; defaults: DealDefault
 
       {clientChoice === '__new' && !deal && (
         <fieldset className="subform">
-          <legend className="sr-only">New lead</legend>
-          <Field label="Business name" htmlFor="dl-newclient" error={errors.newClientName}>
+          <legend className="sr-only">{w.app ? 'Someone new' : 'New lead'}</legend>
+          <Field label={w.app ? 'Name' : 'Business name'} htmlFor="dl-newclient" hint={w.app ? 'A person, or a gym or business.' : undefined} error={errors.newClientName}>
             <input id="dl-newclient" className="input" value={f.newClientName} onChange={up('newClientName')} maxLength={120} />
           </Field>
           <div className="form-row">
-            <Field label="Contact name" htmlFor="dl-cname" optional>
+            <Field label={w.app ? 'Contact person' : 'Contact name'} htmlFor="dl-cname" optional>
               <input id="dl-cname" className="input" value={f.newContactName} onChange={up('newContactName')} maxLength={120} />
             </Field>
             <Field label="Phone" htmlFor="dl-cphone" optional error={errors.newContactPhone}>
@@ -166,9 +168,9 @@ function DealForm({ deal, defaults }: { deal: Deal | null; defaults: DealDefault
       )}
 
       <div className="form-row">
-        <Field label="Service" htmlFor="dl-service">
+        <Field label={w.app ? 'They’re a' : 'Service'} htmlFor="dl-service">
           <select id="dl-service" className="select" value={f.service} onChange={up('service')}>
-            {DEAL_SERVICES.map((s) => (
+            {dealServices(w.kind).map((s) => (
               <option key={s.value} value={s.value}>
                 {s.label}
               </option>
@@ -177,7 +179,7 @@ function DealForm({ deal, defaults }: { deal: Deal | null; defaults: DealDefault
         </Field>
         <Field label="Stage" htmlFor="dl-stage">
           <select id="dl-stage" className="select" value={f.stage} onChange={up('stage')}>
-            {DEAL_STAGES.map((s) => (
+            {dealStages(w.kind).map((s) => (
               <option key={s.value} value={s.value}>
                 {s.label}
               </option>
@@ -187,7 +189,7 @@ function DealForm({ deal, defaults }: { deal: Deal | null; defaults: DealDefault
       </div>
 
       <div className="form-row">
-        <Field label="Value" htmlFor="dl-value" optional error={errors.value ?? errors.valueCents} hint="Your quote, in dollars.">
+        <Field label="Value" htmlFor="dl-value" optional error={errors.value ?? errors.valueCents} hint={w.app ? 'If money is involved, in dollars.' : 'Your quote, in dollars.'}>
           <input id="dl-value" className="input mono-num" inputMode="decimal" value={f.value} onChange={up('value')} placeholder="0" />
         </Field>
         <Field label="Billed" htmlFor="dl-billing">
@@ -211,7 +213,7 @@ function DealForm({ deal, defaults }: { deal: Deal | null; defaults: DealDefault
         </Field>
         <Field label="Came from" htmlFor="dl-source">
           <select id="dl-source" className="select" value={f.source} onChange={up('source')}>
-            {DEAL_SOURCES.map((s) => (
+            {dealSources(w.kind).map((s) => (
               <option key={s.value} value={s.value}>
                 {s.label}
               </option>
@@ -222,7 +224,7 @@ function DealForm({ deal, defaults }: { deal: Deal | null; defaults: DealDefault
 
       <div className="form-row">
         <Field label="Next step" htmlFor="dl-next" optional>
-          <input id="dl-next" className="input" value={f.nextStep} onChange={up('nextStep')} maxLength={300} placeholder="e.g. Send the audit" />
+          <input id="dl-next" className="input" value={f.nextStep} onChange={up('nextStep')} maxLength={300} placeholder={w.app ? 'e.g. Send the test link' : 'e.g. Send the audit'} />
         </Field>
         <Field label="Follow up on" htmlFor="dl-follow" optional error={errors.followUpOn}>
           <input id="dl-follow" type="date" className="input" value={f.followUpOn} onChange={up('followUpOn')} />
@@ -230,8 +232,8 @@ function DealForm({ deal, defaults }: { deal: Deal | null; defaults: DealDefault
       </div>
 
       {f.stage === 'lost' && (
-        <Field label="Why it was lost" htmlFor="dl-lost" optional>
-          <input id="dl-lost" className="input" value={f.lostReason} onChange={up('lostReason')} maxLength={500} placeholder="e.g. Went with a cheaper option" />
+        <Field label={w.app ? 'Why not now' : 'Why it was lost'} htmlFor="dl-lost" optional>
+          <input id="dl-lost" className="input" value={f.lostReason} onChange={up('lostReason')} maxLength={500} placeholder={w.app ? 'e.g. Only trains outdoors' : 'e.g. Went with a cheaper option'} />
         </Field>
       )}
 
@@ -241,7 +243,7 @@ function DealForm({ deal, defaults }: { deal: Deal | null; defaults: DealDefault
           Cancel
         </Button>
         <Button type="submit" variant="primary" loading={busy}>
-          {deal ? 'Save deal' : 'Add deal'}
+          {deal ? `Save ${w.deal}` : `Add ${w.deal}`}
         </Button>
       </div>
     </form>

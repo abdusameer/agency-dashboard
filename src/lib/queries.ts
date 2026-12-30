@@ -1,5 +1,6 @@
 import { keepPreviousData, useInfiniteQuery, useQuery, type QueryClient } from '@tanstack/react-query';
 import { api, qs } from './api.ts';
+import { rememberWorkspace } from './workspace.ts';
 import type {
   ActivityItem,
   Briefing,
@@ -9,6 +10,10 @@ import type {
   Interaction,
   PipelineSummary,
   EventOccurrence,
+  Feature,
+  FeatureDetail,
+  Progress,
+  Feedback,
   InvitationRow,
   LumeConversation,
   LumeConversationSummary,
@@ -44,10 +49,15 @@ export const keys = {
   lumeStatus: ['lume', 'status'] as const,
   notes: ['notes'] as const,
   deals: ['deals'] as const,
+  features: ['features'] as const,
+  progress: ['progress'] as const,
+  feedback: ['feedback'] as const,
   clientDetail: (id: string) => ['clients', 'detail', id] as const,
 };
 
-export const useMe = (enabled = true) => useQuery({ queryKey: keys.me, queryFn: () => api.get<Me>('/me'), enabled, staleTime: 30_000, retry: false });
+/** Always load /me through this: it also pins the tab to the workspace it returns. */
+export const fetchMe = () => api.get<Me>('/me').then(rememberWorkspace);
+export const useMe = (enabled = true) => useQuery({ queryKey: keys.me, queryFn: fetchMe, enabled, staleTime: 30_000, retry: false });
 export const useMembers = () => useQuery({ queryKey: keys.members, queryFn: () => api.get<Member[]>('/members'), staleTime: 60_000 });
 export const useInvitations = (enabled: boolean) => useQuery({ queryKey: keys.invitations, queryFn: () => api.get<InvitationRow[]>('/invitations'), enabled });
 
@@ -87,7 +97,7 @@ export interface EventParams {
 export const useEvents = (p: EventParams, enabled = true) =>
   useQuery({ queryKey: [...keys.events, p], queryFn: () => api.get<EventOccurrence[]>(`/events${qs({ ...p })}`), placeholderData: keepPreviousData, enabled });
 
-export const useProjects = (status?: string) => useQuery({ queryKey: [...keys.projects, status ?? 'all'], queryFn: () => api.get<Project[]>(`/projects${qs({ status })}`) });
+export const useProjects = (status?: string, enabled = true) => useQuery({ queryKey: [...keys.projects, status ?? 'all'], queryFn: () => api.get<Project[]>(`/projects${qs({ status })}`), enabled });
 export const useProject = (id: string) => useQuery({ queryKey: keys.project(id), queryFn: () => api.get<ProjectDetail>(`/projects/${id}`) });
 export const useClients = (archived = false) => useQuery({ queryKey: [...keys.clients, archived], queryFn: () => api.get<Client[]>(`/clients${qs({ archived: archived ? 1 : undefined })}`) });
 export const useProfit = (month: string | undefined, enabled = true) =>
@@ -148,4 +158,19 @@ export const useClientDetail = (id: string, enabled = true) => useQuery({ queryK
 export function invalidateCrm(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: keys.deals });
   void qc.invalidateQueries({ queryKey: keys.clients });
+}
+
+// ─── Roadmap & feedback (app workspaces) ─────────────────────────────────
+
+export const useFeatures = (enabled = true) => useQuery({ queryKey: [...keys.features, 'list'], queryFn: () => api.get<Feature[]>('/features'), enabled });
+export const useFeature = (id: string | null) => useQuery({ queryKey: [...keys.features, 'one', id ?? ''], queryFn: () => api.get<FeatureDetail>(`/features/${id}`), enabled: Boolean(id) });
+export const useFeedback = (enabled = true) => useQuery({ queryKey: keys.feedback, queryFn: () => api.get<Feedback[]>('/feedback'), enabled });
+
+/** Progress from the app's GitHub repository. Looks again every few minutes while a page showing it is open. */
+export const useProgress = (enabled = true) => useQuery({ queryKey: keys.progress, queryFn: () => api.get<Progress>('/progress'), enabled, staleTime: 60_000, refetchInterval: 180_000 });
+
+export function invalidateRoadmap(qc: QueryClient) {
+  void qc.invalidateQueries({ queryKey: keys.progress });
+  void qc.invalidateQueries({ queryKey: keys.features });
+  void qc.invalidateQueries({ queryKey: keys.feedback });
 }

@@ -12,7 +12,7 @@ import { keys, useInvitations, useMembers } from '../../lib/queries.ts';
 import { applyTheme, readTheme, type ThemePref } from '../../lib/theme.ts';
 import { relativeTime, timeZoneOptions } from '../../lib/format.ts';
 import { resizeImage } from '../../lib/image.ts';
-import { can, useMeData } from '../shell/me.tsx';
+import { can, useMeData, useWords } from '../shell/me.tsx';
 import { McpConnections } from './McpConnections.tsx';
 import { PasswordField } from '../auth/PasswordField.tsx';
 import { REMINDERS } from '../calendar/calUtils.ts';
@@ -21,6 +21,7 @@ import { formatInstant } from '../../../shared/dates.ts';
 import { formatCents } from '../../../shared/money.ts';
 import { passwordProblem } from '../../../shared/schemas.ts';
 import type { Me, NotificationPreferences } from '../../../shared/types.ts';
+import { setPageTitle } from '../../lib/workspace.ts';
 
 type Tab = 'profile' | 'security' | 'notifications' | 'appearance' | 'lume' | 'workspace' | 'members';
 
@@ -39,7 +40,7 @@ export function SettingsPage() {
   const { tab = 'profile' } = useParams();
   const tabs = TABS.filter((t) => !t.show || t.show(me));
   useEffect(() => {
-    document.title = 'Settings · Lumera Creative';
+    setPageTitle('Settings');
   }, []);
   if (!tabs.some((t) => t.id === tab)) return <Navigate to="/app/settings" replace />;
   return (
@@ -475,6 +476,7 @@ function AppearanceSettings() {
 // ─── Lume & data ─────────────────────────────────────────────────────────
 
 function LumeSettings() {
+  const w = useWords();
   const me = useMeData();
   const qc = useQueryClient();
   const toast = useToast();
@@ -482,7 +484,7 @@ function LumeSettings() {
   const status = useQuery({ queryKey: keys.lumeStatus, queryFn: () => api.get<{ mode: string; model: string | null; usage: { requests: number; limit: number } }>('/lume/status') });
   return (
     <>
-      <Section title="Lume" description="Lumera Creative’s AI assistant. Powered by Anthropic’s Claude models.">
+      <Section title="Lume" description={`${w.app ? me.workspace!.name : 'Lumera Creative'}’s AI assistant. Powered by Anthropic’s Claude models.`}>
         <ul className="about-list">
           <li>
             <Icon name="info" size={16} />
@@ -504,9 +506,11 @@ function LumeSettings() {
           Delete my Lume conversations
         </Button>
       </Section>
-      <Section title="My connections" description="Connect your own Slack (and any other services the server allows) so Lume can search and read them when you ask. Only you can use your connection. Lume can’t post, send or change anything there; it gives you drafts to paste. What it reads is sent to Claude as part of your chat.">
+      {!w.app && (
+<Section title="My connections" description="Connect your own Slack (and any other services the server allows) so Lume can search and read them when you ask. Only you can use your connection. Lume can’t post, send or change anything there; it gives you drafts to paste. What it reads is sent to Claude as part of your chat.">
         <McpConnections />
       </Section>
+)}
       {can(me, 'data.export') && <ExportSection />}
       <ConfirmDialog
         open={confirm}
@@ -532,6 +536,8 @@ function LumeSettings() {
 }
 
 function ExportSection() {
+  const w = useWords();
+  const file = w.app ? 'workspace' : 'lumera';
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const download = async (path: string, name: string) => {
@@ -547,18 +553,20 @@ function ExportSection() {
   return (
     <Section title="Export" description="Download the workspace’s core business records. Exports are logged in the activity history.">
       <div className="row-gap wrap">
-        <Button variant="secondary" icon="download" loading={busy === '/api/export/workspace.json'} onClick={() => void download('/api/export/workspace.json', 'lumera-export.json')}>
+        <Button variant="secondary" icon="download" loading={busy === '/api/export/workspace.json'} onClick={() => void download('/api/export/workspace.json', `${file}-export.json`)}>
           Everything (JSON)
         </Button>
-        <Button variant="secondary" icon="download" loading={busy === '/api/export/tasks.csv'} onClick={() => void download('/api/export/tasks.csv', 'lumera-tasks.csv')}>
+        <Button variant="secondary" icon="download" loading={busy === '/api/export/tasks.csv'} onClick={() => void download('/api/export/tasks.csv', `${file}-tasks.csv`)}>
           Tasks (CSV)
         </Button>
-        <Button variant="secondary" icon="download" loading={busy === '/api/export/deals.csv'} onClick={() => void download('/api/export/deals.csv', 'lumera-deals.csv')}>
-          Deals (CSV)
+        <Button variant="secondary" icon="download" loading={busy === '/api/export/deals.csv'} onClick={() => void download('/api/export/deals.csv', `${file}-${w.deals}.csv`)}>
+          {w.Deals} (CSV)
         </Button>
-        <Button variant="secondary" icon="download" loading={busy === '/api/export/profit.csv'} onClick={() => void download('/api/export/profit.csv', 'lumera-profit.csv')}>
+        {!w.app && (
+<Button variant="secondary" icon="download" loading={busy === '/api/export/profit.csv'} onClick={() => void download('/api/export/profit.csv', 'lumera-profit.csv')}>
           Profit (CSV)
         </Button>
+)}
       </div>
     </Section>
   );
@@ -567,11 +575,16 @@ function ExportSection() {
 // ─── Workspace ───────────────────────────────────────────────────────────
 
 function WorkspaceSettings() {
+  const w = useWords();
   const me = useMeData();
   const ws = me.workspace!;
   const qc = useQueryClient();
   const toast = useToast();
   const [name, setName] = useState(ws.name);
+  const [about, setAbout] = useState(ws.about ?? '');
+  const canConnect = w.app && can(me, 'workspace.connect');
+  const [repo, setRepo] = useState(ws.githubRepo ?? '');
+  const [repoError, setRepoError] = useState<string>();
   const [timezone, setTimezone] = useState(ws.timezone);
   const [weekStartsOn, setWeekStartsOn] = useState<0 | 1>(ws.weekStartsOn);
   const [membersSeeProfit, setMembersSeeProfit] = useState(ws.membersSeeProfit);
@@ -579,11 +592,14 @@ function WorkspaceSettings() {
   const save = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
+    setRepoError(undefined);
     try {
-      await api.patch('/workspace', { name: name.trim(), timezone, weekStartsOn, membersSeeProfit });
+      await api.patch('/workspace', { name: name.trim(), timezone, weekStartsOn, ...(w.app ? { about: about.trim() || null, ...(canConnect ? { githubRepo: repo.trim() || null } : {}) } : { membersSeeProfit }) });
       await qc.invalidateQueries({ queryKey: keys.me });
+      if (w.app) void qc.invalidateQueries({ queryKey: keys.progress });
       toast({ tone: 'success', message: 'Workspace settings saved' });
     } catch (err) {
+      if (err instanceof ApiRequestError) setRepoError(err.fields?.githubRepo);
       toast({ tone: 'error', message: errorMessage(err) });
     } finally {
       setBusy(false);
@@ -596,6 +612,16 @@ function WorkspaceSettings() {
           <Field label="Workspace name" htmlFor="ws-name">
             <input id="ws-name" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
           </Field>
+          {w.app && (
+            <Field label="What the app is" htmlFor="ws-about" optional hint="Lume uses this to understand what you’re building.">
+              <textarea id="ws-about" className="textarea" rows={3} value={about} onChange={(e) => setAbout(e.target.value)} maxLength={300} />
+            </Field>
+          )}
+          {canConnect && (
+            <Field label="GitHub repository" htmlFor="ws-repo" optional error={repoError} hint="As owner/name, or paste its GitHub address. Shown on the Progress page. Changing it clears the links to roadmap items.">
+              <input id="ws-repo" className="input" value={repo} onChange={(e) => setRepo(e.target.value)} maxLength={200} spellCheck={false} autoCapitalize="none" placeholder="owner/name" />
+            </Field>
+          )}
           <Field label="Workspace time zone" htmlFor="ws-tz" hint="Used for reminders and background jobs. Each person sees dates in their own time zone.">
             <select id="ws-tz" className="select" value={timezone} onChange={(e) => setTimezone(e.target.value)}>
               {timeZoneOptions(timezone).map((z) => (
@@ -611,10 +637,12 @@ function WorkspaceSettings() {
               <option value={0}>Sunday</option>
             </select>
           </Field>
+          {!w.app && <>
           <Checkbox checked={membersSeeProfit} onChange={setMembersSeeProfit} label="Members can see monthly goal progress (totals only, never individual entries)" />
           <p className="muted-sm">
             Default monthly target: {formatCents(ws.defaultTargetCents)}. Change the target for a month from the Profit page.
           </p>
+          </>}
           <div>
             <Button type="submit" variant="primary" loading={busy}>
               Save workspace

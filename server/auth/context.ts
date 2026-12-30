@@ -34,7 +34,7 @@ export const csrfGuard: MiddlewareHandler = async (c, next) => {
   if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS' && !c.req.path.startsWith('/api/auth/')) {
     const origin = c.req.header('origin');
     if (c.req.header('x-lumera-client') !== '1' || (origin && origin !== APP_ORIGIN)) {
-      throw new ApiError(403, 'csrf', 'This request was blocked because it did not come from the Lumera Creative app.');
+      throw new ApiError(403, 'csrf', 'This request was blocked because it did not come from this app.');
     }
   }
   await next();
@@ -96,13 +96,23 @@ export async function sessionIsLocked(sessionId: string, profile: ProfileRow): P
   return false;
 }
 
+/**
+ * The workspace this browser tab is showing. Tabs name it on every request,
+ * so switching workspace in one tab can never make another tab read from or
+ * save into the wrong one. (The live-update stream can't send headers.)
+ */
+export const requestedOrg = (c: Context<AppEnv>): string | null => c.req.header('x-lumera-workspace') || (c.req.path.endsWith('/stream') ? c.req.query('workspace') || null : null);
+
 /** Member of a workspace, session unlocked. Sets org and role. */
 export const requireWorkspace: MiddlewareHandler<AppEnv> = async (c, next) => {
   const user = c.get('user');
   const profile = c.get('profile');
   if (await sessionIsLocked(c.get('session').id, profile)) throw new ApiError(423, 'locked', 'Your workspace is locked. Enter your PIN to continue.');
-  const m = await resolveMembership(user.id, profile.activeOrgId);
+  const wanted = requestedOrg(c);
+  const m = await resolveMembership(user.id, wanted ?? profile.activeOrgId);
   if (!m) throw new ApiError(403, 'no_workspace', 'Your account doesn’t have access to a workspace yet.');
+  // Never fall back to a different workspace than the one on screen.
+  if (wanted && m.org.id !== wanted) throw new ApiError(403, 'wrong_workspace', 'You don’t have access to this workspace. Reload the page to continue.');
   c.set('org', m.org);
   c.set('role', m.role);
   await next();

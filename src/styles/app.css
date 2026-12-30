@@ -226,19 +226,6 @@
   text-transform: uppercase;
   color: var(--sidebar-muted);
 }
-.ws-switch {
-  padding: 0 var(--s-2);
-}
-.ws-select {
-  width: 100%;
-  height: 32px;
-  padding: 0 8px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--sidebar-line);
-  background: var(--sidebar-2);
-  color: var(--sidebar-ink);
-  font-size: var(--fs-sm);
-}
 .nav {
   display: flex;
   flex-direction: column;

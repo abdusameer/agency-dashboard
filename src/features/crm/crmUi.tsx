@@ -2,7 +2,8 @@
 import { formatCents } from '../../../shared/money.ts';
 import { dateInZone, diffDays, formatISO } from '../../../shared/dates.ts';
 import { stageLabel } from '../../../shared/crm.ts';
-import type { Deal, DealStage } from '../../../shared/types.ts';
+import type { Deal, DealStage, WorkspaceKind } from '../../../shared/types.ts';
+import { useWords } from '../shell/me.tsx';
 
 /** "$1,500", "$99/mo", or "No value yet". */
 export function dealValue(d: Pick<Deal, 'valueCents' | 'billing'>, empty = 'No value yet') {
@@ -22,7 +23,7 @@ export function followUpInfo(followUpOn: string | null, today: string, closed: b
 }
 
 export function StagePill({ stage }: { stage: DealStage }) {
-  return <span className={`stage-pill st-${stage}`}>{stageLabel(stage)}</span>;
+  return <span className={`stage-pill st-${stage}`}>{stageLabel(stage, useWords().kind)}</span>;
 }
 
 /**
@@ -52,7 +53,8 @@ export function weightedCents(deals: Pick<Deal, 'stage' | 'billing' | 'valueCent
 }
 
 /** What "Draft with Lume" asks for on a deal that needs a follow-up. */
-export function followUpPrompt(d: Pick<Deal, 'title' | 'clientName' | 'contactName' | 'stage' | 'nextStep'>): string {
+export function followUpPrompt(d: Pick<Deal, 'title' | 'clientName' | 'contactName' | 'stage' | 'nextStep'>, kind: WorkspaceKind = 'agency'): string {
   const who = d.contactName ? `${d.contactName} at ${d.clientName}` : d.clientName;
+  if (kind === 'app') return `Draft a short, friendly follow-up message to ${who} (“${d.title}”, stage: ${stageLabel(d.stage, kind)}).${d.nextStep ? ` Our planned next step: ${d.nextStep}.` : ''} Look up what we’ve talked about and any feedback they gave first, keep it under 100 words, and don’t send anything.`;
   return `Draft a short, friendly follow-up email to ${who} about the "${d.title}" deal (stage: ${stageLabel(d.stage)}).${d.nextStep ? ` Our planned next step: ${d.nextStep}.` : ''} Look up the deal's history first, keep it under 120 words, and don't send anything.`;
 }

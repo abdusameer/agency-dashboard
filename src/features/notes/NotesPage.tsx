@@ -11,6 +11,7 @@ import { relativeTime } from '../../lib/format.ts';
 import { useUI } from '../shell/ui.tsx';
 import { useMeData } from '../shell/me.tsx';
 import type { Note } from '../../../shared/types.ts';
+import { setPageTitle } from '../../lib/workspace.ts';
 
 export function NotesPage() {
   const me = useMeData();
@@ -23,7 +24,7 @@ export function NotesPage() {
   const notes = useNotes(search);
 
   useEffect(() => {
-    document.title = 'Notes · Lumera Creative';
+    setPageTitle('Notes');
   }, []);
   useEffect(() => {
     const t = window.setTimeout(() => setSearch(q.trim()), 250);

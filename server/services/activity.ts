@@ -6,7 +6,7 @@ export interface ActivityInput {
   orgId: string;
   actorId: string | null;
   verb: string;
-  entityType: 'task' | 'event' | 'project' | 'client' | 'profit' | 'goal' | 'member' | 'invitation' | 'workspace' | 'export' | 'note' | 'deal' | 'contact' | 'interaction';
+  entityType: 'task' | 'event' | 'project' | 'client' | 'profit' | 'goal' | 'member' | 'invitation' | 'workspace' | 'export' | 'note' | 'deal' | 'contact' | 'interaction' | 'feature' | 'feedback';
   entityId?: string | null;
   summary: string;
   restricted?: boolean;

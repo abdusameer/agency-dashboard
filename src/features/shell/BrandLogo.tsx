@@ -1,4 +1,4 @@
-// The Lumera Creative logo in the workspace header. It is a link to the
+// The workspace's logo in the header. It is a link to the
 // dashboard home with restrained motion:
 // - load: fades in with a small upward drift
 // - hover (mouse or pen): grows slightly and tilts toward the pointer
@@ -7,14 +7,15 @@
 import { useRef, type MouseEvent, type PointerEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { gsap, reducedMotion, skipMotion, useGSAP } from '../../lib/motion.ts';
-import { LumeraLogo } from '../../components/LumeraLogo.tsx';
+import { BrandMark } from '../../components/BrandMark.tsx';
+import { COMPANY, type Brand } from '../../lib/workspace.ts';
 
 const HOME = '/app';
 const MAX_TILT = 9; // degrees
 const HOVER_SCALE = 1.07;
 const NAVIGATE_AFTER_MS = 300;
 
-export function BrandLogo({ size, className = '' }: { size: number; className?: string }) {
+export function BrandLogo({ size, brand, className = '' }: { size: number; brand: Brand; className?: string }) {
   const link = useRef<HTMLAnchorElement>(null);
   const art = useRef<HTMLSpanElement>(null);
   const tilt = useRef<HTMLSpanElement>(null);
@@ -92,7 +93,7 @@ export function BrandLogo({ size, className = '' }: { size: number; className?: 
       to={HOME}
       className={`brand-logo ${className}`}
       style={{ ['--logo-size' as string]: `${size}px` }}
-      aria-label="Lumera Creative — dashboard home"
+      aria-label={`${brand.kind === 'app' ? brand.name : COMPANY} — dashboard home`}
       onClick={onClick}
       onPointerEnter={onPointerEnter}
       onPointerMove={onPointerMove}
@@ -101,7 +102,7 @@ export function BrandLogo({ size, className = '' }: { size: number; className?: 
     >
       <span className="brand-logo-art" ref={art}>
         <span className="brand-logo-tilt" ref={tilt}>
-          <LumeraLogo size={size} />
+          <BrandMark brand={brand} size={size} />
         </span>
       </span>
     </Link>

@@ -67,7 +67,7 @@ async function main() {
     await db.insert(schema.memberships).values({ orgId: org.id, userId: ids[p.key], role: p.role });
     await db.update(schema.profiles).set({ activeOrgId: org.id }).where(eq(schema.profiles.userId, ids[p.key]));
   }
-  const actor = (key: string): Actor => ({ orgId: org.id, userId: ids[key], userName: PEOPLE.find((p) => p.key === key)!.name, canDeleteAny: key === 'avery' || key === 'maya' });
+  const actor = (key: string): Actor => ({ orgId: org.id, kind: 'agency', userId: ids[key], userName: PEOPLE.find((p) => p.key === key)!.name, canDeleteAny: key === 'avery' || key === 'maya' });
 
   const today = todayIn(TZ);
   const d = (n: number) => addDays(today, n);
