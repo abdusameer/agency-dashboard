@@ -40,6 +40,11 @@ const fake = createServer(async (req, res) => {
     const usage = { input_tokens: 120, output_tokens: 18 };
     if (!body.stream) {
       // The daily briefing (structured JSON output).
+      // Like the real API: these limits in an output schema are refused.
+      if (/"(maxItems|minimum|maximum|multipleOf|oneOf|not)":/.test(JSON.stringify(body.output_config?.format?.schema ?? {}))) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'Unsupported schema feature.' } }));
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ id: 'msg_local', type: 'message', role: 'assistant', model: body.model, stop_reason: 'end_turn', stop_sequence: null, usage,
         content: [{ type: 'text', text: JSON.stringify({ summary: `Briefing written by ${body.model}.`, priorities: [{ text: 'Call Brightside about the proposal.' }] }) }] }));
