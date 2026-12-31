@@ -5,7 +5,7 @@ import { Hono } from 'hono';
 import { desc, eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db/client.ts';
 import { ApiError } from '../http.ts';
-import { devOutboxEnabled } from '../env.ts';
+import { canEmail, devOutboxEnabled } from '../env.ts';
 import { lookupInvite } from '../services/workspace.ts';
 import { enforce } from '../ratelimit.ts';
 import { clientIp } from '../clientIp.ts';
@@ -40,4 +40,4 @@ publicRoutes.get('/dev/outbox', async (c) => {
   return c.json(rows.map((r) => ({ id: r.id, to: r.toAddress, subject: r.subject, text: r.text, link: r.link, createdAt: r.createdAt.toISOString() })));
 });
 
-publicRoutes.get('/config', (c) => c.json({ devOutbox: devOutboxEnabled }));
+publicRoutes.get('/config', (c) => c.json({ devOutbox: devOutboxEnabled, email: canEmail }));

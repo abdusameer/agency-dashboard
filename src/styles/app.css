@@ -2598,6 +2598,28 @@
   gap: var(--s-3);
   align-items: end;
 }
+.invite-link {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+}
+.invite-link p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.invite-link p:empty {
+  display: none;
+}
+.invite-link-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: var(--s-2);
+  align-items: center;
+}
 .about-list {
   list-style: none;
   margin: 0;
@@ -3653,6 +3675,12 @@
   }
   .invite-form {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .invite-link-row {
+    grid-template-columns: 1fr auto;
+  }
+  .invite-link-row > .input {
+    grid-column: 1 / -1;
   }
   .pipeline-steps {
     grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -78,6 +78,13 @@
       "when": 1798666841268,
       "tag": "0010_github_progress",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798682383095,
+      "tag": "0011_invite_link",
+      "breakpoints": true
     }
   ]
 }

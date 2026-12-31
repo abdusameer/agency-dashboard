@@ -201,6 +201,9 @@ export const invitations = pgTable(
     acceptedAt: ts('accepted_at'),
     acceptedBy: text('accepted_by').references(() => user.id, { onDelete: 'set null' }),
     revokedAt: ts('revoked_at'),
+    // The link was shown to the person inviting instead of being emailed, so
+    // opening it doesn't prove who owns the address.
+    linkShown: boolean('link_shown').notNull().default(false),
     createdAt: created(),
   },
   (t) => [

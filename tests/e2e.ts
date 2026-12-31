@@ -248,7 +248,7 @@ async function main() {
   check('a cancelled invitation cannot register its recipient', rejected.status === 403, rejected.status);
   await signUp(maya, 'Maya Chen', 'maya@lumera.test', 'coral-summit-violet-7', { inviteToken: token });
   r = await maya.get('/api/me');
-  check('joined Lumera Creative as member; email now confirmed', r.data.workspace?.name === 'Lumera Creative' && r.data.workspace.role === 'member' && r.data.user.emailVerified === true, r.data);
+  check('joined Lumera Creative as member; a link the owner could see confirms no email', r.data.workspace?.name === 'Lumera Creative' && r.data.workspace.role === 'member' && r.data.user.emailVerified === false, r.data);
   r = await maya.post(`/api/invites/${token}/accept`);
   check('invitation cannot be reused', r.status === 410, r.data);
   const mayaId = (await maya.get('/api/me')).data.user.id;
