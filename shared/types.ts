@@ -104,6 +104,13 @@ export interface InvitationRow {
   expired: boolean;
 }
 
+/** The link is there only when it couldn't be emailed, and only this once. */
+export interface InviteResult {
+  id: string;
+  emailed: boolean;
+  link: string | null;
+}
+
 export interface InviteLookup {
   status: 'open' | 'expired' | 'revoked' | 'accepted';
   orgName: string;

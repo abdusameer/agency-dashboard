@@ -61,6 +61,9 @@ export const useMe = (enabled = true) => useQuery({ queryKey: keys.me, queryFn: 
 export const useMembers = () => useQuery({ queryKey: keys.members, queryFn: () => api.get<Member[]>('/members'), staleTime: 60_000 });
 export const useInvitations = (enabled: boolean) => useQuery({ queryKey: keys.invitations, queryFn: () => api.get<InvitationRow[]>('/invitations'), enabled });
 
+/** Whether the server can send email. Assumed yes until it answers. */
+export const useCanEmail = (enabled: boolean) => useQuery({ queryKey: ['config', 'email'], queryFn: () => api.get<{ email: boolean }>('/config'), enabled, staleTime: Infinity }).data?.email ?? true;
+
 export interface TaskParams {
   view: TaskView;
   projectId?: string;

@@ -44,6 +44,7 @@ jobs:
       - run: npm run test:upgrade
       - run: npm run test:app
       - run: npm run test:progress
+      - run: npm run test:invites
       - run: npm run test:lume
 
   api:

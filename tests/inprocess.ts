@@ -18,13 +18,18 @@ export function check(name: string, ok: boolean, detail?: unknown) {
 }
 export const section = (name: string) => console.log(`\n${name}`);
 
-/** Sets up the environment and first-owner invitation, then loads the app. Call once, before anything imports server code. */
-export async function boot(owner: string, extraEnv: Record<string, string> = {}) {
+/**
+ * Sets up the environment and first-owner invitation, then loads the app. Call
+ * once, before anything imports server code. serverEnv applies to the app only,
+ * not to the owner setup script.
+ */
+export async function boot(owner: string, extraEnv: Record<string, string> = {}, serverEnv: Record<string, string> = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'lumera-test-'));
   const env = { NODE_ENV: 'development', DATABASE_URL: '', DATA_DIR: dir, TRUST_PROXY: '1', APP_URL: ORIGIN, LOG_LEVEL: 'error', ...extraEnv };
   Object.assign(process.env, env);
   const setup = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/scripts/invite-owner.ts', owner], { cwd: ROOT, env: { ...process.env }, encoding: 'utf8' });
   if (setup.status !== 0) throw new Error(setup.stderr);
+  Object.assign(process.env, serverEnv);
   const { app } = await import('../server/app.ts');
   const { db, schema, closeDb } = await import('../server/db/client.ts');
 

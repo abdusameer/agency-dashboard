@@ -62,8 +62,10 @@ export const mail = {
 };
 export const mailMode: 'resend' | 'smtp' | 'dev' = mail.resendKey ? 'resend' : mail.smtpUrl ? 'smtp' : 'dev';
 if (mailMode !== 'dev' && !mail.from) problems.push('MAIL_FROM is required when email delivery is configured.');
+/** Whether email can be delivered. Without it, invitation links are shown to the person inviting, to share themselves. */
+export const canEmail = mailMode !== 'dev';
 /** Printed at startup: without a provider in production, password-reset and invitation emails cannot be delivered. */
-export const mailWarning = isProd && mailMode === 'dev' ? 'No email provider configured (RESEND_API_KEY or SMTP_URL). Password-reset and invitation emails cannot be sent.' : null;
+export const mailWarning = isProd && mailMode === 'dev' ? 'No email provider configured (RESEND_API_KEY or SMTP_URL). Password-reset emails cannot be sent, and invitation links have to be shared by hand.' : null;
 /** The development inbox exists only when no provider is configured and we are not in production. */
 export const devOutboxEnabled = mailMode === 'dev' && !isProd;
 

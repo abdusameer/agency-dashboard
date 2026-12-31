@@ -28,6 +28,7 @@
     "test:crm": "node --disable-warning=ExperimentalWarning tests/crm-workflow.ts",
     "test:app": "node --disable-warning=ExperimentalWarning tests/app-workspace.ts",
     "test:progress": "node --disable-warning=ExperimentalWarning tests/progress.ts",
+    "test:invites": "node --disable-warning=ExperimentalWarning tests/invite-link.ts",
     "test:lume": "node --disable-warning=ExperimentalWarning tests/lume-models.ts"
   },
   "dependencies": {

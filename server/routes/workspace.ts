@@ -64,15 +64,13 @@ workspace.post('/invitations', async (c) => {
   assertCan(c, 'members.invite');
   enforce(`invite:${c.get('user').id}`, 30, 3_600_000, 'You’ve sent a lot of invitations. Try again in an hour.');
   const input = await readJson(c, inviteSchema);
-  const id = await invite(c.get('org').id, c.get('user').id, input.email, input.role);
-  return c.json({ id }, 201);
+  return c.json(await invite(c.get('org').id, c.get('user').id, input.email, input.role), 201);
 });
 
 workspace.post('/invitations/:id/resend', async (c) => {
   assertCan(c, 'members.invite');
   enforce(`invite:${c.get('user').id}`, 30, 3_600_000);
-  await resendInvite(c.get('org').id, c.get('user').id, c.req.param('id'));
-  return c.json({ ok: true });
+  return c.json(await resendInvite(c.get('org').id, c.get('user').id, c.req.param('id')));
 });
 
 workspace.delete('/invitations/:id', async (c) => {

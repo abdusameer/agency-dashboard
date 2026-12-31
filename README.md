@@ -31,7 +31,7 @@ This creates a separate workspace named **“Lumera Creative (Demo)”**. It is 
 
 ### Invite Lumera staff
 
-Existing owners and admins can invite staff from **Settings → Members**. Each invitation is tied to one email address, expires after seven days, and can be revoked or resent. New staff open the invitation, enter their name and password, and join the workspace in one step. Client records do not grant access.
+Existing owners and admins can invite staff from **Settings → Members**. Each invitation is tied to one email address, expires after seven days, and can be revoked or resent. Without an email provider, the invitation's link is shown once with a copy button, for you to share yourself. New staff open the invitation, enter their name and password, and join the workspace in one step. Client records do not grant access.
 
 For a new installation with no staff yet, configure the target database, app URL and email delivery, then run `npm run invite:owner -- name@example.com` from a trusted server shell using the first owner's address. For local embedded development, stop the server before running the command and use the development outbox to open the email. Repeating setup replaces the previous first-owner invitation. Once a staff member joins, use Settings for further invitations.
 
@@ -105,7 +105,7 @@ LUME_SONNET_MODEL=claude-sonnet-5-5    # one message at a time, on request
 
 ## Email
 
-Configure **one** provider. Without one, production starts with a warning, and password-reset and invitation emails can't be sent.
+Configure **one** provider. Without one, production starts with a warning, password-reset emails can't be sent, and invitation links have to be shared by hand. A link shown on screen doesn't confirm the person's email address.
 
 ```bash
 MAIL_FROM="Lumera Creative <workspace@your-domain.com>"
@@ -197,9 +197,9 @@ Production checklist:
 - [ ] `BETTER_AUTH_SECRET` (at least 32 characters, stored in your secret manager)
 - [ ] `APP_URL` set to the public `https://` URL. HTTPS enables secure cookies and HSTS. On Render this defaults to the service's own address.
 - [ ] `TRUST_PROXY=1` behind a proxy or load balancer, so rate limits see real client IPs
-- [ ] An email provider and `MAIL_FROM`. Without one the app still runs, but password-reset and invitation emails can't be sent.
+- [ ] An email provider and `MAIL_FROM`. Without one the app still runs, but password-reset emails can't be sent and invitation links have to be shared by hand.
 - [ ] `ANTHROPIC_API_KEY`, plus Lume limits suited to your budget
-- [ ] Verify an owner can invite a staff member by email
+- [ ] Verify an owner can invite a staff member
 
 **Scaling note:** run **one instance**. Live updates (Server-Sent Events) and the app-level rate limiter are in-process. Running more instances would need a shared channel, such as Postgres `LISTEN/NOTIFY`. Auth rate limits are already database-backed.
 

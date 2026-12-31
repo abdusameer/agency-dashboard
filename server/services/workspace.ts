@@ -6,8 +6,8 @@ import { logActivity } from './activity.ts';
 import { notify } from './notifications.ts';
 import { publish } from '../realtime.ts';
 import { sendMail, templates } from '../mail/mailer.ts';
-import { APP_URL, isProd } from '../env.ts';
-import type { InvitationRow, InviteLookup, PendingInvitation } from '../../shared/types.ts';
+import { APP_URL, canEmail, devOutboxEnabled, isProd } from '../env.ts';
+import type { InvitationRow, InviteLookup, InviteResult, PendingInvitation } from '../../shared/types.ts';
 import type { Role } from '../../shared/permissions.ts';
 import type { WorkspaceKind } from '../../shared/crm.ts';
 
@@ -72,15 +72,22 @@ export async function listInvitations(orgId: string): Promise<InvitationRow[]> {
   }));
 }
 
+const inviteLink = (token: string) => `${APP_URL}/invite/${token}`;
+
 async function sendInvite(orgId: string, inviterId: string, email: string, role: string, token: string) {
   const [[org], [inviter]] = await Promise.all([
     db.select({ name: schema.organizations.name }).from(schema.organizations).where(eq(schema.organizations.id, orgId)),
     db.select({ name: schema.user.name }).from(schema.user).where(eq(schema.user.id, inviterId)),
   ]);
-  await sendMail(templates.invite(email, org.name, inviter?.name ?? 'A teammate', role, `${APP_URL}/invite/${token}`));
+  await sendMail(templates.invite(email, org.name, inviter?.name ?? 'A teammate', role, inviteLink(token)));
 }
 
-export async function invite(orgId: string, actorId: string, email: string, role: 'admin' | 'member') {
+/**
+ * Creates an invitation and emails its link. Without an email provider the
+ * link is returned once instead, for the person inviting to share. Only its
+ * hash is stored, so a lost link means making a new one.
+ */
+export async function invite(orgId: string, actorId: string, email: string, role: 'admin' | 'member'): Promise<InviteResult> {
   const [already] = await db
     .select({ id: schema.user.id })
     .from(schema.memberships)
@@ -95,17 +102,17 @@ export async function invite(orgId: string, actorId: string, email: string, role
       .update(schema.invitations)
       .set({ revokedAt: new Date() })
       .where(and(eq(schema.invitations.orgId, orgId), eq(schema.invitations.email, email), isNull(schema.invitations.acceptedAt), isNull(schema.invitations.revokedAt)));
-    const [row] = await tx.insert(schema.invitations).values({ orgId, email, role, tokenHash: hashToken(token), invitedBy: actorId, expiresAt }).returning({ id: schema.invitations.id });
+    const [row] = await tx.insert(schema.invitations).values({ orgId, email, role, tokenHash: hashToken(token), invitedBy: actorId, expiresAt, linkShown: !canEmail }).returning({ id: schema.invitations.id });
     await logActivity(tx, { orgId, actorId, verb: 'invited', entityType: 'invitation', entityId: row.id, summary: `invited ${email} as ${role}` });
     return row.id;
   });
   try {
-    await sendInvite(orgId, actorId, email, role, token);
+    if (canEmail || devOutboxEnabled) await sendInvite(orgId, actorId, email, role, token);
   } catch {
     throw new ApiError(502, 'mail_failed', 'The invitation was saved but the email could not be sent. Try “Resend” in a moment.', { retryable: true });
   }
   publish(orgId, { topics: ['members'], actorId });
-  return id;
+  return { id, emailed: canEmail, link: canEmail ? null : inviteLink(token) };
 }
 
 export async function resendInvite(orgId: string, actorId: string, id: string) {
@@ -153,8 +160,9 @@ async function acceptInvitation(invitation: typeof schema.invitations.$inferSele
       .where(and(eq(schema.invitations.id, invitation.id), isNull(schema.invitations.acceptedAt), isNull(schema.invitations.revokedAt), gt(schema.invitations.expiresAt, new Date())))
       .returning({ id: schema.invitations.id });
     if (!claimed.length) throw new ApiError(410, 'invite_closed', 'This invitation is no longer active.');
-    // Opening the emailed link proves the person can read that inbox.
-    if (viaLink) await tx.update(schema.user).set({ emailVerified: true, updatedAt: new Date() }).where(eq(schema.user.id, user.id));
+    // Opening an emailed link proves the person can read that inbox. A link
+    // the inviter saw proves nothing, so the address stays unconfirmed.
+    if (viaLink && !invitation.linkShown) await tx.update(schema.user).set({ emailVerified: true, updatedAt: new Date() }).where(eq(schema.user.id, user.id));
     await tx.insert(schema.memberships).values({ orgId: invitation.orgId, userId: user.id, role: invitation.role }).onConflictDoNothing();
     await tx.update(schema.profiles).set({ activeOrgId: invitation.orgId }).where(eq(schema.profiles.userId, user.id));
     await logActivity(tx, { orgId: invitation.orgId, actorId: user.id, verb: 'joined', entityType: 'member', entityId: user.id, summary: `joined the workspace as ${invitation.role}` });
@@ -175,7 +183,7 @@ export async function acceptByToken(token: string, user: { id: string; email: st
 export async function acceptById(id: string, user: { id: string; email: string; name: string; emailVerified: boolean }) {
   const [row] = await db.select().from(schema.invitations).where(eq(schema.invitations.id, id));
   if (!row) throw notFound('That invitation');
-  if (!user.emailVerified) throw new ApiError(403, 'use_link', 'Open the invitation link from your email to join — it confirms this address is yours.');
+  if (!user.emailVerified) throw new ApiError(403, 'use_link', 'Open the invitation link you were sent to join.');
   return acceptInvitation(row, user, false);
 }
 

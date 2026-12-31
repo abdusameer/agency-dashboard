@@ -305,5 +305,14 @@ export const MIGRATIONS: EmbeddedMigration[] = [
     "bps": true,
     "folderMillis": 1798666841268,
     "hash": "584902a5e40ebb9186931ceddb15bb751aebbfb6fe182dc9c059fabcd42282ea"
+  },
+  {
+    "tag": "0011_invite_link",
+    "sql": [
+      "ALTER TABLE \"invitations\" ADD COLUMN \"link_shown\" boolean DEFAULT false NOT NULL;"
+    ],
+    "bps": true,
+    "folderMillis": 1798682383095,
+    "hash": "ce7f01e0c34d607b5d6e8238f7126d4202194360e116d9fed370fbbc7896c7ee"
   }
 ];

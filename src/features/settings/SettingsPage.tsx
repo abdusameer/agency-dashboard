@@ -8,7 +8,7 @@ import { useToast } from '../../components/Toast.tsx';
 import { Icon, type IconName } from '../../lib/icons.tsx';
 import { api, ApiRequestError, downloadFile, errorMessage } from '../../lib/api.ts';
 import { authClient, authError } from '../../lib/auth.ts';
-import { keys, useInvitations, useMembers } from '../../lib/queries.ts';
+import { keys, useCanEmail, useInvitations, useMembers } from '../../lib/queries.ts';
 import { applyTheme, readTheme, type ThemePref } from '../../lib/theme.ts';
 import { relativeTime, timeZoneOptions } from '../../lib/format.ts';
 import { resizeImage } from '../../lib/image.ts';
@@ -20,7 +20,7 @@ import { ROLE_LABEL, ROLE_SUMMARY, type Role } from '../../../shared/permissions
 import { formatInstant } from '../../../shared/dates.ts';
 import { formatCents } from '../../../shared/money.ts';
 import { passwordProblem } from '../../../shared/schemas.ts';
-import type { Me, NotificationPreferences } from '../../../shared/types.ts';
+import type { InviteResult, Me, NotificationPreferences } from '../../../shared/types.ts';
 import { setPageTitle } from '../../lib/workspace.ts';
 
 type Tab = 'profile' | 'security' | 'notifications' | 'appearance' | 'lume' | 'workspace' | 'members';
@@ -662,6 +662,45 @@ function WorkspaceSettings() {
 
 // ─── Members ─────────────────────────────────────────────────────────────
 
+/** A new invitation's link, shown once when it couldn't be emailed. */
+function InviteLinkCard({ email, link, onDone }: { email: string; link: string; onDone: () => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  useEffect(() => {
+    input.current?.focus();
+    input.current?.select();
+  }, []);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      setState('copied');
+    } catch {
+      input.current?.select();
+      setState('failed');
+    }
+  };
+  return (
+    <div className="invite-link" role="group" aria-label={`Invitation link for ${email}`}>
+      <p>
+        <strong>Invitation ready for {email}</strong>
+      </p>
+      <p className="muted-sm">No email was sent. Share this link with them yourself. It works once, only for that address, and is shown only now.</p>
+      <div className="invite-link-row">
+        <input ref={input} className="input" readOnly value={link} aria-label="Invitation link" onFocus={(e) => e.currentTarget.select()} />
+        <Button variant="primary" icon={state === 'copied' ? 'check' : 'copy'} onClick={() => void copy()}>
+          {state === 'copied' ? 'Copied' : 'Copy invite link'}
+        </Button>
+        <Button variant="ghost" onClick={onDone}>
+          Done
+        </Button>
+      </div>
+      <p className="muted-sm" role="status">
+        {state === 'copied' ? 'Link copied. Paste it into a message to them.' : state === 'failed' ? 'Couldn’t copy it automatically. Select the link and copy it yourself.' : ''}
+      </p>
+    </div>
+  );
+}
+
 function MemberSettings() {
   const me = useMeData();
   const qc = useQueryClient();
@@ -675,6 +714,12 @@ function MemberSettings() {
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
+  const canEmail = useCanEmail(can(me, 'members.invite'));
+  const [shared, setShared] = useState<{ id: string; email: string; link: string } | null>(null);
+  const invited = (to: string, r: InviteResult) => {
+    setShared(r.link ? { id: r.id, email: to, link: r.link } : null);
+    if (r.emailed) toast({ tone: 'success', message: `Invitation sent to ${to}` });
+  };
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: keys.members });
@@ -686,8 +731,7 @@ function MemberSettings() {
     setBusy(true);
     setInviteError(null);
     try {
-      await api.post('/invitations', { email, role });
-      toast({ tone: 'success', message: `Invitation sent to ${email}` });
+      invited(email.trim(), await api.post<InviteResult>('/invitations', { email, role }));
       setEmail('');
       refresh();
     } catch (err) {
@@ -727,7 +771,7 @@ function MemberSettings() {
   return (
     <>
       {can(me, 'members.invite') && (
-        <Section title="Invite people" description="Invitations are tied to an email address and expire after 7 days. The person creates an account (or signs in) with that email to join.">
+        <Section title="Invite people" description="Invitations are tied to an email address and expire after 7 days. The person creates an account (or signs in) with that email to join. Making a new link turns off the old one.">
           <form className="invite-form" onSubmit={sendInvite} noValidate>
             <Field label="Email" htmlFor="inv-email" error={inviteError ?? undefined}>
               <input id="inv-email" type="email" className="input" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@company.com" />
@@ -739,9 +783,10 @@ function MemberSettings() {
               </select>
             </Field>
             <Button type="submit" variant="primary" icon="invite" loading={busy} disabled={!email.trim()}>
-              Send invite
+              {canEmail ? 'Send invite' : 'Create invite link'}
             </Button>
           </form>
+          {shared && <InviteLinkCard key={shared.id} email={shared.email} link={shared.link} onDone={() => setShared(null)} />}
           <p className="muted-sm">
             <strong>Member</strong>: {ROLE_SUMMARY.member} <strong>Admin</strong>: {ROLE_SUMMARY.admin}
           </p>
@@ -754,28 +799,28 @@ function MemberSettings() {
                     <p>
                       {i.email} <span className="tag tag-xs">{ROLE_LABEL[i.role]}</span>
                     </p>
-                    <p className="muted-sm">{i.expired ? 'Expired' : `Expires ${relativeTime(i.expiresAt).replace(' ago', '')}`} · invited by {i.invitedBy ?? 'an admin'}</p>
+                    <p className="muted-sm">{i.expired ? 'Expired' : `Expires ${formatInstant(i.expiresAt, me.profile.timezone, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`} · invited by {i.invitedBy ?? 'an admin'}</p>
                   </div>
                   <Button
                     size="sm"
                     variant="ghost"
                     onClick={async () => {
                       try {
-                        await api.post(`/invitations/${i.id}/resend`);
-                        toast({ tone: 'success', message: `New invitation sent to ${i.email}` });
+                        invited(i.email, await api.post<InviteResult>(`/invitations/${i.id}/resend`));
                         refresh();
                       } catch (err) {
                         toast({ tone: 'error', message: errorMessage(err) });
                       }
                     }}
                   >
-                    Resend
+                    {canEmail ? 'Resend' : 'New link'}
                   </Button>
                   <Button
                     size="sm"
                     variant="ghost"
                     onClick={async () => {
                       await api.del(`/invitations/${i.id}`).catch((err) => toast({ tone: 'error', message: errorMessage(err) }));
+                      setShared((s) => (s?.id === i.id ? null : s));
                       refresh();
                     }}
                   >
